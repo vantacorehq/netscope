@@ -83,7 +83,7 @@ pub fn draw(frame: &mut Frame, snapshot: &Snapshot) {
             services.push((label, bytes));
         }
     }
-    services.sort_by(|a, b| b.1.cmp(&a.1));
+    services.sort_by_key(|service| std::cmp::Reverse(service.1));
     let lines: Vec<Line> = services
         .iter()
         .take(12)
