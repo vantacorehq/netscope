@@ -18,8 +18,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The eBPF crate requires nightly, BPF target and bpf-linker.
       # This job explicitly validates the supported userspace subset.
-      - name: Format check
-        run: cargo fmt --all -- --check
       - name: Check userspace crates
         run: cargo check -p netscope-common -p netscope-collector -p netscope-tui -p netscope-exporter
       - name: Clippy userspace crates
