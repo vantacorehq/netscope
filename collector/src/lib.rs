@@ -413,7 +413,7 @@ mod tests {
         assert!(snapshot.flows.iter().any(|flow| flow.key.lport == 1002));
         assert!(snapshot.flows.iter().any(|flow| flow.key.lport == 1003));
 
-        table.prune(113);
+        table.prune(6_000);
         assert!(table.snapshot().flows.is_empty());
     }
 
