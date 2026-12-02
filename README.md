@@ -168,11 +168,12 @@ Dockerfile is the recipe; it is not a claim that the image was built here.
 
 ## CI
 
-GitHub Actions currently checks the supported userspace crates with stable Rust:
+GitHub Actions checks the supported userspace crates with stable Rust:
 `netscope-common`, `netscope-collector`, `netscope-tui`, and
-`netscope-exporter`. It runs their Clippy checks and tests. The eBPF object
-build and live cgroup attachment are separate environment-dependent checks;
-the workflow does not claim to validate a live kernel attach.
+`netscope-exporter`; it runs their Clippy checks and tests. A separate nightly
+job installs `rust-src` and the pinned `bpf-linker` release, then builds the
+eBPF object through the agent build script. Neither job claims to validate a
+live kernel cgroup attachment, which remains environment- and privilege-dependent.
 
 ## License
 
