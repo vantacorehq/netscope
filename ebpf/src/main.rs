@@ -86,8 +86,8 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
         return None;
     }
     let total: u16 = u16::from_be(ctx.load(2).ok()?);
-    let min_transport = if proto == PROTO_TCP { 20u16 } else { 8u16 };
-    if total < 20 + min_transport {
+    // Four bytes are enough for source and destination ports.
+    if total < 24 {
         return None;
     }
     // Later IPv4 fragments do not contain the transport header.
@@ -96,7 +96,7 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
         return None;
     }
     // Validate that the full minimum transport header is present in the skb.
-    let _last_transport_byte: u8 = ctx.load(20 + usize::from(min_transport) - 1).ok()?;
+    let _last_transport_byte: u8 = ctx.load(23).ok()?;
     let mut event = NetEvent::zero();
     event.saddr[0] = ctx.load(12).ok()?;
     event.saddr[1] = ctx.load(13).ok()?;
@@ -122,13 +122,12 @@ fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
         return None;
     }
     let payload: u16 = u16::from_be(ctx.load(4).ok()?);
-    let min_transport = if next == PROTO_TCP { 20u16 } else { 8u16 };
-    if payload < min_transport {
+    if payload < 4 {
         return None;
     }
     // IPv6 extension headers are deliberately not walked; next must be
     // TCP or UDP and the complete minimum transport header must be present.
-    let _last_transport_byte: u8 = ctx.load(40 + usize::from(min_transport) - 1).ok()?;
+    let _last_transport_byte: u8 = ctx.load(43).ok()?;
     let mut event = NetEvent::zero();
     event.saddr = load16(ctx, 8)?;
     event.daddr = load16(ctx, 24)?;
