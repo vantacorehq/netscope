@@ -10,8 +10,8 @@
 //! function below is `#[inline(always)]` and the section itself contains only
 //! helpers (`bpf_skb_load_bytes`, `bpf_ringbuf_output`, `bpf_map_lookup_elem`).
 //!
-//! Only fixed header offsets are read. IPv4 options and IPv6 extension
-//! headers are skipped.
+//! Only fixed header offsets are read. IPv4 packets with options, fragmented
+//! non-initial IPv4 packets, and IPv6 extension headers are ignored.
 
 #![no_std]
 #![no_main]
@@ -19,7 +19,7 @@
 use aya_ebpf::{
     bindings::__sk_buff,
     macros::map,
-    maps::{Array, RingBuf},
+    maps::{PerCpuArray, RingBuf},
     programs::SkBuffContext,
 };
 use netscope_common::{
@@ -30,7 +30,7 @@ use netscope_common::{
 static EVENTS: RingBuf = RingBuf::with_byte_size(1 << 20, 0);
 
 #[map]
-static DROPS: Array<u64> = Array::with_max_entries(1, 0);
+static DROPS: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
 
 #[no_mangle]
 #[link_section = "cgroup_skb/ingress"]
@@ -86,9 +86,17 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
         return None;
     }
     let total: u16 = u16::from_be(ctx.load(2).ok()?);
-    if total < 20 {
+    let min_transport = if proto == PROTO_TCP { 20u16 } else { 8u16 };
+    if total < 20 + min_transport {
         return None;
     }
+    // Later IPv4 fragments do not contain the transport header.
+    let fragment: u16 = u16::from_be(ctx.load(6).ok()?);
+    if fragment & 0x1fff != 0 {
+        return None;
+    }
+    // Validate that the full minimum transport header is present in the skb.
+    let _last_transport_byte: u8 = ctx.load(20 + usize::from(min_transport) - 1).ok()?;
     let mut event = NetEvent::zero();
     event.saddr[0] = ctx.load(12).ok()?;
     event.saddr[1] = ctx.load(13).ok()?;
@@ -114,6 +122,13 @@ fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
         return None;
     }
     let payload: u16 = u16::from_be(ctx.load(4).ok()?);
+    let min_transport = if next == PROTO_TCP { 20u16 } else { 8u16 };
+    if payload < min_transport {
+        return None;
+    }
+    // IPv6 extension headers are deliberately not walked; next must be
+    // TCP or UDP and the complete minimum transport header must be present.
+    let _last_transport_byte: u8 = ctx.load(40 + usize::from(min_transport) - 1).ok()?;
     let mut event = NetEvent::zero();
     event.saddr = load16(ctx, 8)?;
     event.daddr = load16(ctx, 24)?;
