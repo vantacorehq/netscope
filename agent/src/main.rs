@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aya::maps::{Array, RingBuf};
+use aya::maps::{PerCpuArray, RingBuf};
 use aya::programs::cgroup_skb::CgroupSkbLinkId;
 use aya::programs::{CgroupAttachMode, CgroupSkb, CgroupSkbAttachType};
 use aya::{Ebpf, include_bytes_aligned};
@@ -85,8 +85,8 @@ fn run(opt: Opt) -> Result<(), Fail> {
         .context("DROPS map missing from the object")
         .map_err(Fail::Bug)?;
     let mut ring = RingBuf::try_from(events).map_err(|err| Fail::Bug(anyhow!("{err}")))?;
-    let drops: Array<_, u64> =
-        Array::try_from(drops_map).map_err(|err| Fail::Bug(anyhow!("{err}")))?;
+    let drops: PerCpuArray<_, u64> =
+        PerCpuArray::try_from(drops_map).map_err(|err| Fail::Bug(anyhow!("{err}")))?;
     let links = attach(&mut ebpf, &opt.cgroup)?;
 
     let table = Arc::new(Mutex::new(Table::default()));
@@ -111,8 +111,12 @@ fn run(opt: Opt) -> Result<(), Fail> {
                 }
                 reader_table.lock().expect("table").ingest(&event, now_ms());
             }
-            if let Ok(value) = drops.get(&0, 0) {
-                reader_table.lock().expect("table").set_drops(value);
+            if let Ok(values) = drops.get(&0, 0) {
+                let total = values
+                    .iter()
+                    .copied()
+                    .fold(0u64, u64::saturating_add);
+                reader_table.lock().expect("table").set_drops(total);
             }
             if !saw {
                 thread::sleep(Duration::from_millis(20));
