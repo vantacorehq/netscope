@@ -28,14 +28,37 @@ pub struct Snapshot {
     pub bytes: u64,
 }
 
-#[derive(Default)]
+const DEFAULT_MAX_FLOWS: usize = 100_000;
+const DEFAULT_FLOW_TTL_MS: u64 = 5 * 60 * 1000;
+const PRUNE_INTERVAL_MS: u64 = 5_000;
+
 pub struct Table {
     flows: HashMap<FlowKey, Flow>,
     pub events: u64,
     pub drops: u64,
+    max_flows: usize,
+    flow_ttl_ms: u64,
+    last_prune_ms: u64,
+}
+
+impl Default for Table {
+    fn default() -> Self {
+        Self::with_limits(DEFAULT_MAX_FLOWS, DEFAULT_FLOW_TTL_MS)
+    }
 }
 
 impl Table {
+    /// Create a bounded flow table. A minimum capacity of one is enforced.
+    pub fn with_limits(max_flows: usize, flow_ttl_ms: u64) -> Self {
+        Self {
+            flows: HashMap::new(),
+            events: 0,
+            drops: 0,
+            max_flows: max_flows.max(1),
+            flow_ttl_ms,
+            last_prune_ms: 0,
+        }
+    }
     pub fn ingest(&mut self, event: &NetEvent, now_ms: u64) {
         self.events = self.events.saturating_add(1);
         let key = FlowKey::from_event(event);
@@ -53,7 +76,36 @@ impl Table {
         } else {
             flow.rx = flow.rx.saturating_add(u64::from(event.bytes));
         }
-        flow.last_ms = now_ms;
+        flow.last_ms = flow.last_ms.max(now_ms);
+        if self.flows.len() > self.max_flows
+            || now_ms.saturating_sub(self.last_prune_ms) >= PRUNE_INTERVAL_MS
+        {
+            self.prune(now_ms);
+        }
+    }
+
+    /// Expire idle flows and evict the oldest entries if the hard cap is exceeded.
+    pub fn prune(&mut self, now_ms: u64) {
+        if self.flows.len() <= self.max_flows
+            && now_ms.saturating_sub(self.last_prune_ms) < PRUNE_INTERVAL_MS
+        {
+            return;
+        }
+        self.flows
+            .retain(|_, flow| now_ms.saturating_sub(flow.last_ms) <= self.flow_ttl_ms);
+        if self.flows.len() > self.max_flows {
+            let remove_count = self.flows.len() - self.max_flows;
+            let mut oldest: Vec<(FlowKey, u64)> = self
+                .flows
+                .iter()
+                .map(|(key, flow)| (*key, flow.last_ms))
+                .collect();
+            oldest.sort_unstable_by_key(|(_, last_ms)| *last_ms);
+            for (key, _) in oldest.into_iter().take(remove_count) {
+                self.flows.remove(&key);
+            }
+        }
+        self.last_prune_ms = now_ms;
     }
 
     pub fn set_drops(&mut self, drops: u64) {
@@ -77,8 +129,9 @@ impl Table {
     pub fn snapshot(&self) -> Snapshot {
         let mut flows: Vec<Flow> = self.flows.values().cloned().collect();
         flows.sort_by(|a, b| {
-            (b.tx + b.rx)
-                .cmp(&(a.tx + a.rx))
+            b.tx
+                .saturating_add(b.rx)
+                .cmp(&a.tx.saturating_add(a.rx))
                 .then(a.key.lport.cmp(&b.key.lport))
         });
         let bytes = flows.iter().fold(0u64, |acc, flow| {
@@ -346,6 +399,34 @@ mod tests {
         assert_eq!(snap.bytes, 140);
         assert_eq!(snap.flows[0].key.lport, 40000);
         assert_eq!(snap.flows[0].key.rport, 443);
+    }
+
+    #[test]
+    fn idle_flows_expire_and_capacity_evicts_oldest() {
+        let mut table = Table::with_limits(2, 10);
+        table.ingest(&v4_event(DIR_TX, [10, 0, 0, 1], 1001, [1, 1, 1, 1], 80, 10), 100);
+        table.ingest(&v4_event(DIR_TX, [10, 0, 0, 1], 1002, [1, 1, 1, 1], 80, 10), 101);
+        table.ingest(&v4_event(DIR_TX, [10, 0, 0, 1], 1003, [1, 1, 1, 1], 80, 10), 102);
+        let snapshot = table.snapshot();
+        assert_eq!(snapshot.flows.len(), 2);
+        assert!(!snapshot.flows.iter().any(|flow| flow.key.lport == 1001));
+        assert!(snapshot.flows.iter().any(|flow| flow.key.lport == 1002));
+        assert!(snapshot.flows.iter().any(|flow| flow.key.lport == 1003));
+
+        table.prune(113);
+        assert!(table.snapshot().flows.is_empty());
+    }
+
+    #[test]
+    fn snapshot_sort_handles_saturated_byte_counters() {
+        let mut table = Table::default();
+        let event = v4_event(DIR_TX, [10, 0, 0, 1], 1001, [1, 1, 1, 1], 80, u32::MAX);
+        table.ingest(&event, 1);
+        let key = FlowKey::from_event(&event);
+        let flow = table.flows.get_mut(&key).unwrap();
+        flow.tx = u64::MAX;
+        flow.rx = u64::MAX;
+        assert_eq!(table.snapshot().flows[0].tx, u64::MAX);
     }
 
     #[test]
