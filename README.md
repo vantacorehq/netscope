@@ -167,9 +167,11 @@ Dockerfile is the recipe; it is not a claim that the image was built here.
 
 ## CI
 
-`.github/workflows/ci.yml` installs the bpf-linker release binary, nightly
-`rust-src`, and runs `cargo test --workspace --exclude netscope-ebpf`. The
-live test skips with exit code 2 when the runner cannot attach.
+GitHub Actions currently checks the supported userspace crates with stable Rust:
+`netscope-common`, `netscope-collector`, `netscope-tui`, and
+`netscope-exporter`. It runs their Clippy checks and tests. The eBPF object
+build and live cgroup attachment are separate environment-dependent checks;
+the workflow does not claim to validate a live kernel attach.
 
 ## License
 
