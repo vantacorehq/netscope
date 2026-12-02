@@ -111,15 +111,15 @@ fn run(opt: Opt) -> Result<(), Fail> {
                 }
                 reader_table.lock().expect("table").ingest(&event, now_ms());
             }
+            let mut table = reader_table.lock().expect("table");
             if let Ok(values) = drops.get(&0, 0) {
                 let total = values
                     .iter()
                     .copied()
                     .fold(0u64, u64::saturating_add);
-                let mut table = reader_table.lock().expect("table");
                 table.set_drops(total);
-                table.prune(now_ms());
             }
+            table.prune(now_ms());
             if !saw {
                 thread::sleep(Duration::from_millis(20));
             }
