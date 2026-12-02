@@ -116,7 +116,9 @@ fn run(opt: Opt) -> Result<(), Fail> {
                     .iter()
                     .copied()
                     .fold(0u64, u64::saturating_add);
-                reader_table.lock().expect("table").set_drops(total);
+                let mut table = reader_table.lock().expect("table");
+                table.set_drops(total);
+                table.prune(now_ms());
             }
             if !saw {
                 thread::sleep(Duration::from_millis(20));
