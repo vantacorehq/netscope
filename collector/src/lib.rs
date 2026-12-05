@@ -159,7 +159,7 @@ impl SocketOwner {
         self.key == *key
             || (self.key.proto == key.proto
                 && self.key.family == key.family
-                && self.key.local == key.local
+                && (self.key.local == key.local || self.key.local == [0; 16])
                 && self.key.lport == key.lport
                 && self.key.remote == [0; 16]
                 && self.key.rport == 0)
@@ -468,6 +468,32 @@ mod tests {
         let snap = table.snapshot();
         assert_eq!(snap.flows[0].pid, 7);
         assert_eq!(snap.flows[0].comm, "app");
+    }
+
+    #[test]
+    fn wildcard_listener_matches_flow_on_specific_local_address() {
+        let mut table = Table::default();
+        table.ingest(
+            &v4_event(DIR_RX, [198, 51, 100, 9], 50000, [10, 0, 0, 7], 8080, 20),
+            1,
+        );
+        table.enrich(&[SocketOwner {
+            key: FlowKey {
+                local: [0; 16],
+                remote: [0; 16],
+                lport: 8080,
+                rport: 0,
+                proto: PROTO_TCP,
+                family: FAMILY_V4,
+            },
+            pid: 42,
+            comm: "wildcard-server".into(),
+            container: "container".into(),
+        }]);
+        let snap = table.snapshot();
+        assert_eq!(snap.flows[0].pid, 42);
+        assert_eq!(snap.flows[0].comm, "wildcard-server");
+        assert_eq!(snap.flows[0].container, "container");
     }
 
     #[test]
