@@ -478,6 +478,10 @@ fn run_tui(
         }
     };
     let result = (|| -> Result<(), Fail> {
+        // Snapshotting clones and sorts the flow table. Keep drawing responsive
+        // without repeating that O(n log n) work on every 200 ms input poll.
+        let mut snap = table.lock().expect("table").snapshot();
+        let mut last_snapshot = Instant::now();
         loop {
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -485,7 +489,10 @@ fn run_tui(
             if deadline.is_some_and(|d| Instant::now() >= d) {
                 break;
             }
-            let snap = table.lock().expect("table").snapshot();
+            if last_snapshot.elapsed() >= Duration::from_secs(1) {
+                snap = table.lock().expect("table").snapshot();
+                last_snapshot = Instant::now();
+            }
             terminal
                 .draw(|frame| draw(frame, &snap))
                 .map_err(|err| Fail::Bug(err.into()))?;
