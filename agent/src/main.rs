@@ -412,10 +412,16 @@ async fn serve_metrics(
                 let header = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {content_length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
                 );
-                let _ = socket.write_all(header.as_bytes()).await;
-                if !body.is_empty() {
-                    let _ = socket.write_all(body.as_bytes()).await;
-                }
+                // A client that stops reading must not pin a connection
+                // permit and Tokio task indefinitely.
+                let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                    socket.write_all(header.as_bytes()).await?;
+                    if !body.is_empty() {
+                        socket.write_all(body.as_bytes()).await?;
+                    }
+                    Ok::<(), std::io::Error>(())
+                })
+                .await;
             });
         }
     });
