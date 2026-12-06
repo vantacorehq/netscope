@@ -43,3 +43,5 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Build eBPF object through the agent build script
         run: cargo build --release -p netscope
+      - name: Test agent HTTP routes without requiring BPF attach privileges
+        run: cargo test --release -p netscope --bin netscope metrics_http_tests::metrics_listener_serves_health_metrics_and_method_errors
