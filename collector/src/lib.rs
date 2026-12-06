@@ -180,18 +180,6 @@ pub struct SocketOwner {
     pub container: String,
 }
 
-impl SocketOwner {
-    fn matches(&self, key: &FlowKey) -> bool {
-        self.key == *key
-            || (self.key.proto == key.proto
-                && self.key.family == key.family
-                && (self.key.local == key.local || self.key.local == [0; 16])
-                && self.key.lport == key.lport
-                && self.key.remote == [0; 16]
-                && self.key.rport == 0)
-    }
-}
-
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
