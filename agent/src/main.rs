@@ -32,6 +32,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -333,6 +334,11 @@ async fn serve_metrics(
         }
     })?;
     let bound = listener.local_addr().map_err(|err| Fail::Bug(err.into()))?;
+    // Bound per-connection tasks and their socket buffers. Metrics endpoints
+    // are often exposed to a scrape network; a burst of idle clients must not
+    // create an unbounded number of Tokio tasks.
+    const MAX_METRICS_CONNECTIONS: usize = 64;
+    let permits = Arc::new(Semaphore::new(MAX_METRICS_CONNECTIONS));
     tokio::spawn(async move {
         loop {
             if stop.load(Ordering::Relaxed) {
@@ -347,10 +353,19 @@ async fn serve_metrics(
                 // tight retry loop that burns a CPU core.
                 Ok(Err(_)) => break,
             };
+            let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
+                // Shed excess scrapes instead of allowing unbounded task growth.
+                drop(socket);
+                continue;
+            };
             let table = Arc::clone(&table);
             tokio::spawn(async move {
+                let _permit = permit;
                 let mut buf = [0u8; 1024];
-                let _ = tokio::time::timeout(Duration::from_millis(500), socket.read(&mut buf)).await;
+                let request = tokio::time::timeout(Duration::from_millis(500), socket.read(&mut buf)).await;
+                if !matches!(request, Ok(Ok(n)) if n > 0) {
+                    return;
+                }
                 let body = {
                     let snap = table.lock().expect("table").snapshot();
                     render(&snap)
