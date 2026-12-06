@@ -86,8 +86,9 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
         return None;
     }
     let total: u16 = u16::from_be(ctx.load(2).ok()?);
-    // Four bytes are enough for source and destination ports.
-    if total < 24 {
+    // Require the complete minimum TCP/UDP header.
+    let transport_len: u16 = if proto == PROTO_TCP { 20 } else { 8 };
+    if total < 20 + transport_len {
         return None;
     }
     // Later IPv4 fragments do not contain the transport header.
@@ -96,7 +97,19 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
         return None;
     }
     // Validate that the full minimum transport header is present in the skb.
-    let _last_transport_byte: u8 = ctx.load(23).ok()?;
+    let _last_transport_byte: u8 = ctx.load(20 + usize::from(transport_len) - 1).ok()?;
+    if proto == PROTO_TCP {
+        let data_offset: u8 = ctx.load(32).ok()? >> 4;
+        let tcp_header_len = u16::from(data_offset) * 4;
+        if tcp_header_len < 20 || tcp_header_len > total - 20 {
+            return None;
+        }
+    } else {
+        let udp_len: u16 = u16::from_be(ctx.load(24).ok()?);
+        if udp_len < 8 {
+            return None;
+        }
+    }
     let mut event = NetEvent::zero();
     event.saddr[0] = ctx.load(12).ok()?;
     event.saddr[1] = ctx.load(13).ok()?;
@@ -122,12 +135,26 @@ fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
         return None;
     }
     let payload: u16 = u16::from_be(ctx.load(4).ok()?);
-    if payload < 4 {
+    let transport_len: u16 = if next == PROTO_TCP { 20 } else { 8 };
+    if payload < transport_len {
         return None;
     }
     // IPv6 extension headers are deliberately not walked; next must be
     // TCP or UDP and the complete minimum transport header must be present.
-    let _last_transport_byte: u8 = ctx.load(43).ok()?;
+    let _last_transport_byte: u8 =
+        ctx.load(40 + usize::from(transport_len) - 1).ok()?;
+    if next == PROTO_TCP {
+        let data_offset: u8 = ctx.load(52).ok()? >> 4;
+        let tcp_header_len = u16::from(data_offset) * 4;
+        if tcp_header_len < 20 || tcp_header_len > payload {
+            return None;
+        }
+    } else {
+        let udp_len: u16 = u16::from_be(ctx.load(44).ok()?);
+        if udp_len < 8 {
+            return None;
+        }
+    }
     let mut event = NetEvent::zero();
     event.saddr = load16(ctx, 8)?;
     event.daddr = load16(ctx, 24)?;
