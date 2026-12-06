@@ -212,17 +212,24 @@ fn probe(opt: &Opt) -> Result<(), Fail> {
         jit.as_deref().map(str::trim).unwrap_or("absent"),
         opt.cgroup.display()
     );
-    if !opt.cgroup.is_dir() {
-        return Err(Fail::Env(format!(
-            "{} is not a cgroup directory",
-            opt.cgroup.display()
-        )));
+    validate_cgroup_v2(&opt.cgroup).map_err(Fail::Env)?;
+    Ok(())
+}
+
+fn validate_cgroup_v2(path: &Path) -> Result<(), String> {
+    if !path.is_dir() {
+        return Err(format!("{} is not a cgroup directory", path.display()));
     }
-    if std::fs::read_to_string(opt.cgroup.join("cgroup.procs")).is_err() {
-        return Err(Fail::Env(format!(
-            "{} does not look like cgroup v2 (no cgroup.procs)",
-            opt.cgroup.display()
-        )));
+    // cgroup.procs exists in both v1 and v2. cgroup.controllers is the
+    // distinguishing v2 interface; checking only cgroup.procs accepted v1
+    // hierarchies and deferred the inevitable failure to BPF attach.
+    if !path.join("cgroup.procs").is_file()
+        || std::fs::read_to_string(path.join("cgroup.controllers")).is_err()
+    {
+        return Err(format!(
+            "{} does not expose the cgroup v2 interface (expected cgroup.procs and readable cgroup.controllers)",
+            path.display()
+        ));
     }
     Ok(())
 }
@@ -530,6 +537,25 @@ mod metrics_http_tests {
             .expect("HTTP response timed out")
             .unwrap();
         String::from_utf8(response).unwrap()
+    }
+
+    #[test]
+    fn cgroup_probe_rejects_v1_like_directory_and_accepts_v2_interface() {
+        let path = std::env::temp_dir().join(format!(
+            "netscope-cgroup-probe-{}-{:?}",
+            std::process::id(),
+            thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("cgroup.procs"), "").unwrap();
+
+        let error = validate_cgroup_v2(&path).unwrap_err();
+        assert!(error.contains("cgroup v2 interface"));
+
+        std::fs::write(path.join("cgroup.controllers"), "cpu memory\n").unwrap();
+        assert!(validate_cgroup_v2(&path).is_ok());
+        std::fs::remove_dir_all(path).unwrap();
     }
 
     #[tokio::test]
