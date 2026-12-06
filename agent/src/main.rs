@@ -135,7 +135,18 @@ fn run(opt: Opt) -> Result<(), Fail> {
         .enable_all()
         .build()
         .map_err(|err| Fail::Bug(err.into()))?;
-    let bound = rt.block_on(serve_metrics(addr, Arc::clone(&table), Arc::clone(&stop)))?;
+    let bound = match rt.block_on(serve_metrics(addr, Arc::clone(&table), Arc::clone(&stop))) {
+        Ok(bound) => bound,
+        Err(error) => {
+            // The ring-buffer reader is already running. A bind failure must
+            // stop and join it before the eBPF object and its maps are dropped.
+            stop.store(true, Ordering::Release);
+            let _ = reader.join();
+            detach(&mut ebpf, links);
+            drop(ebpf);
+            return Err(error);
+        }
+    };
     eprintln!("netscope: metrics http://{bound}/metrics");
 
     let enrich_table = Arc::clone(&table);
