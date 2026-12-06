@@ -582,4 +582,26 @@ mod metrics_http_tests {
 
         stop.store(true, Ordering::Relaxed);
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn metrics_remain_responsive_while_blocking_ui_worker_runs() {
+        let table = Arc::new(Mutex::new(Table::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let addr = serve_metrics("127.0.0.1:0".parse().unwrap(), table, Arc::clone(&stop))
+            .await
+            .unwrap();
+
+        let ui_worker = tokio::task::spawn_blocking(|| {
+            thread::sleep(Duration::from_millis(100));
+        });
+        let response = request(
+            addr,
+            "GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n",
+        )
+        .await;
+        assert!(response.starts_with("HTTP/1.1 200 OK"));
+        assert!(response.ends_with("ok\\n"));
+        ui_worker.await.unwrap();
+        stop.store(true, Ordering::Release);
+    }
 }
