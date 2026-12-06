@@ -76,7 +76,7 @@ pub fn draw(frame: &mut Frame, snapshot: &Snapshot) {
     let mut services: Vec<(String, u64)> = Vec::new();
     for flow in &snapshot.flows {
         let label = service_label(flow);
-        let bytes = flow.tx + flow.rx;
+        let bytes = flow.tx.saturating_add(flow.rx);
         if let Some(found) = services.iter_mut().find(|(name, _)| name == &label) {
             found.1 = found.1.saturating_add(bytes);
         } else {
