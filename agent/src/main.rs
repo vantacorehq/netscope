@@ -379,11 +379,19 @@ fn run_tui(
     }
     enable_raw_mode().map_err(|err| Fail::Bug(err.into()))?;
     let mut stdout = std::io::stdout();
-    stdout
-        .execute(EnterAlternateScreen)
-        .map_err(|err| Fail::Bug(err.into()))?;
+    if let Err(error) = stdout.execute(EnterAlternateScreen) {
+        disable_raw_mode().ok();
+        return Err(Fail::Bug(error.into()));
+    }
     let backend = CrosstermBackend::new(stdout);
-    let mut terminal = Terminal::new(backend).map_err(|err| Fail::Bug(err.into()))?;
+    let mut terminal = match Terminal::new(backend) {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            disable_raw_mode().ok();
+            let _ = std::io::stdout().execute(LeaveAlternateScreen);
+            return Err(Fail::Bug(error.into()));
+        }
+    };
     let result = (|| -> Result<(), Fail> {
         loop {
             if stop.load(Ordering::Relaxed) {
