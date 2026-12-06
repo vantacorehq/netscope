@@ -113,8 +113,34 @@ impl Table {
     }
 
     pub fn enrich(&mut self, owners: &[SocketOwner]) {
+        // Exact tuple matches are indexed once, avoiding a full owner scan for
+        // every flow. Listening sockets are indexed separately because their
+        // remote tuple is a wildcard and must be matched as a fallback.
+        let mut exact = HashMap::<FlowKey, &SocketOwner>::with_capacity(owners.len());
+        let mut listeners =
+            HashMap::<(u8, u8, u16), Vec<&SocketOwner>>::new();
+        for owner in owners {
+            exact.entry(owner.key).or_insert(owner);
+            if owner.key.remote == [0; 16] && owner.key.rport == 0 {
+                listeners
+                    .entry((owner.key.proto, owner.key.family, owner.key.lport))
+                    .or_default()
+                    .push(owner);
+            }
+        }
+
         for flow in self.flows.values_mut() {
-            if let Some(owner) = owners.iter().find(|owner| owner.matches(&flow.key)) {
+            let owner = exact.get(&flow.key).copied().or_else(|| {
+                listeners
+                    .get(&(flow.key.proto, flow.key.family, flow.key.lport))
+                    .and_then(|candidates| {
+                        candidates.iter().copied().find(|candidate| {
+                            candidate.key.local == flow.key.local
+                                || candidate.key.local == [0; 16]
+                        })
+                    })
+            });
+            if let Some(owner) = owner {
                 flow.pid = owner.pid;
                 if !owner.comm.is_empty() {
                     flow.comm.clone_from(&owner.comm);
@@ -468,6 +494,42 @@ mod tests {
         let snap = table.snapshot();
         assert_eq!(snap.flows[0].pid, 7);
         assert_eq!(snap.flows[0].comm, "app");
+    }
+
+    #[test]
+    fn exact_socket_owner_takes_priority_over_wildcard_listener() {
+        let mut table = Table::default();
+        table.ingest(
+            &v4_event(DIR_RX, [198, 51, 100, 9], 50000, [10, 0, 0, 7], 8080, 20),
+            1,
+        );
+        let flow_key = table.snapshot().flows[0].key;
+        let wildcard = SocketOwner {
+            key: FlowKey {
+                local: [0; 16],
+                remote: [0; 16],
+                lport: 8080,
+                rport: 0,
+                proto: PROTO_TCP,
+                family: FAMILY_V4,
+            },
+            pid: 11,
+            comm: "wildcard".into(),
+            container: String::new(),
+        };
+        let exact = SocketOwner {
+            key: flow_key,
+            pid: 22,
+            comm: "exact".into(),
+            container: String::new(),
+        };
+
+        // Put the wildcard first to prove that lookup priority is intentional,
+        // not an accidental consequence of owner enumeration order.
+        table.enrich(&[wildcard, exact]);
+        let snapshot = table.snapshot();
+        assert_eq!(snapshot.flows[0].pid, 22);
+        assert_eq!(snapshot.flows[0].comm, "exact");
     }
 
     #[test]
