@@ -69,7 +69,7 @@ fn esc(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace('\n', "")
+        .replace('\n', "\\n")
 }
 
 #[cfg(test)]
@@ -77,6 +77,12 @@ mod tests {
     use super::*;
     use netscope_collector::Table;
     use netscope_common::{DIR_TX, FAMILY_V4, NetEvent, PROTO_TCP};
+
+    #[test]
+    fn escapes_prometheus_label_newlines_without_merging_lines() {
+        assert_eq!(esc("worker\nname"), "worker\\nname");
+        assert_eq!(esc("a\\b\"c"), "a\\\\b\\\"c");
+    }
 
     #[test]
     fn renders_counters_and_a_flow() {
