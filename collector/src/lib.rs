@@ -94,7 +94,16 @@ impl Table {
         self.flows
             .retain(|_, flow| now_ms.saturating_sub(flow.last_ms) <= self.flow_ttl_ms);
         if self.flows.len() > self.max_flows {
-            let remove_count = self.flows.len() - self.max_flows;
+            // Evict in batches on large tables. Removing only the single
+            // overflow entry would sort ~100k flows again for every new flow
+            // during a sustained connection churn burst.
+            let batch = if self.max_flows >= 1_024 {
+                (self.max_flows / 16).max(1)
+            } else {
+                0
+            };
+            let target_len = self.max_flows.saturating_sub(batch);
+            let remove_count = self.flows.len().saturating_sub(target_len);
             let mut oldest: Vec<(FlowKey, u64)> = self
                 .flows
                 .iter()
@@ -449,6 +458,27 @@ mod tests {
 
         table.prune(6_000);
         assert!(table.snapshot().flows.is_empty());
+    }
+
+    #[test]
+    fn large_flow_table_evicts_old_entries_in_batches_under_churn() {
+        let mut table = Table::with_limits(1_024, u64::MAX);
+        for i in 0..1_100u32 {
+            let event = v4_event(
+                DIR_TX,
+                [10, 0, 0, 1],
+                1_000 + i as u16,
+                [192, 0, (i / 256) as u8, (i % 256) as u8],
+                443,
+                1,
+            );
+            table.ingest(&event, i as u64 + 1);
+        }
+
+        assert!(table.flows.len() <= 1_024);
+        assert!(table.flows.len() < 1_024);
+        assert!(!table.flows.values().any(|flow| flow.key.lport == 1_000));
+        assert!(table.flows.values().any(|flow| flow.key.lport == 2_099));
     }
 
     #[test]
