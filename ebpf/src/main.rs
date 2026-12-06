@@ -99,7 +99,8 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
     // Validate that the full minimum transport header is present in the skb.
     let _last_transport_byte: u8 = ctx.load(20 + usize::from(transport_len) - 1).ok()?;
     if proto == PROTO_TCP {
-        let data_offset: u8 = ctx.load(32).ok()? >> 4;
+        let tcp_offset_byte: u8 = ctx.load(32).ok()?;
+        let data_offset = tcp_offset_byte >> 4;
         let tcp_header_len = u16::from(data_offset) * 4;
         if tcp_header_len < 20 || tcp_header_len > total - 20 {
             return None;
@@ -146,7 +147,8 @@ fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
     let _last_transport_byte: u8 =
         ctx.load(40 + usize::from(transport_len) - 1).ok()?;
     if next == PROTO_TCP {
-        let data_offset: u8 = ctx.load(52).ok()? >> 4;
+        let tcp_offset_byte: u8 = ctx.load(52).ok()?;
+        let data_offset = tcp_offset_byte >> 4;
         let tcp_header_len = u16::from(data_offset) * 4;
         if tcp_header_len < 20 || tcp_header_len > payload {
             return None;
