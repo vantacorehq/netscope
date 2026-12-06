@@ -508,7 +508,10 @@ mod metrics_http_tests {
         let mut socket = TcpStream::connect(addr).await.unwrap();
         socket.write_all(request.as_bytes()).await.unwrap();
         let mut response = Vec::new();
-        socket.read_to_end(&mut response).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), socket.read_to_end(&mut response))
+            .await
+            .expect("HTTP response timed out")
+            .unwrap();
         String::from_utf8(response).unwrap()
     }
 
