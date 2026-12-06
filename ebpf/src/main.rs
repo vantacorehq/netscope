@@ -109,7 +109,8 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
         let udp_len: u16 = u16::from_be(ctx.load(24).ok()?);
         // UDP length includes its 8-byte header and must fit inside the
         // IPv4 payload. Reject malformed lengths rather than exporting them.
-        if udp_len < 8 || udp_len > total - 20 {
+        let more_fragments = fragment & 0x2000 != 0;
+        if udp_len < 8 || (!more_fragments && udp_len > total - 20) {
             return None;
         }
     }
