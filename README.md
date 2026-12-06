@@ -20,7 +20,7 @@ uid 0 inside a cgroup namespace.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace --exclude netscope-ebpf` | Userspace tests passed: 12 collector tests (including 200,000-event ingest), 2 exporter tests and 1 TUI test. The agent HTTP routing test runs separately after the eBPF object build and does not require kernel attach privileges. Collector ingest of 200_000 events on the final run: **1,749,434 events/s**. That number is the userspace `HashMap`, not the cost of the kernel hook. |
+| `cargo test --workspace --exclude netscope-ebpf` | Userspace tests passed: 13 collector tests (including 200,000-event ingest), 2 exporter tests and 1 TUI test. The agent HTTP routing test runs separately after the eBPF object build and does not require kernel attach privileges. Collector ingest of 200_000 events on the final run: **1,749,434 events/s**. That number is the userspace `HashMap`, not the cost of the kernel hook. |
 | eBPF object | Built with aya 0.14, aya-ebpf 0.2.1, bpf-linker 0.13.0, nightly rustc + `rust-src`, target `bpfel-unknown-none`. |
 | `BPF_PROG_LOAD` of `cgroup_skb/ingress` and `cgroup_skb/egress` | Succeeded, after the programs were inlined. A BPF-to-BPF call (`src_reg = BPF_PSEUDO_CALL`) is rejected here with `EPERM` ("allowed for CAP_BPF and CAP_SYS_ADMIN") even though the process is uid 0. Helper calls (`bpf_skb_load_bytes`, `bpf_ringbuf_output`, `bpf_map_lookup_elem`) are accepted. |
 | `BPF_LINK_CREATE` onto `/sys/fs/cgroup` | **Failed: `EPERM`.** A trivial `return 1` program fails the same way, on the root cgroup and on a child. `BPF_PROG_ATTACH` returns `EINVAL`. No packet was counted in this environment. The live test sees exit code 2 and skips. It does not pass by fabricating a metric. |
