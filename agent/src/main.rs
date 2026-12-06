@@ -55,6 +55,7 @@ struct Opt {
     duration_ms: Option<u64>,
 }
 
+#[derive(Debug)]
 enum Fail {
     Env(String),
     Bug(anyhow::Error),
