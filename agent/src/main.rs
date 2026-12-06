@@ -122,6 +122,7 @@ fn run(opt: Opt) -> Result<(), Fail> {
                 table.set_drops(total);
             }
             table.prune(now_ms());
+            drop(table);
             if !saw {
                 thread::sleep(Duration::from_millis(20));
             }
@@ -155,6 +156,7 @@ fn run(opt: Opt) -> Result<(), Fail> {
     let enrich_stop = Arc::clone(&stop);
     rt.spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(500));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tick.tick().await;
             if enrich_stop.load(Ordering::Relaxed) {
@@ -174,7 +176,15 @@ fn run(opt: Opt) -> Result<(), Fail> {
         Ok(())
     } else {
         let deadline = opt.duration_ms.map(|ms| Instant::now() + Duration::from_millis(ms));
-        run_tui(&table, &stop, deadline)
+        let ui_table = Arc::clone(&table);
+        let ui_stop = Arc::clone(&stop);
+        // Keep Tokio's network and enrichment tasks running while the
+        // synchronous terminal event loop blocks on keyboard input.
+        rt.block_on(async move {
+            tokio::task::spawn_blocking(move || run_tui(&ui_table, &ui_stop, deadline))
+                .await
+                .map_err(|error| Fail::Bug(anyhow!("TUI task failed: {error}")))?
+        })
     };
 
     stop.store(true, Ordering::Relaxed);
