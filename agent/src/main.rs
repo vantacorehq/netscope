@@ -515,15 +515,15 @@ mod metrics_http_tests {
 
         let health = request(
             addr,
-            "GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n",
+            "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n",
         )
         .await;
         assert!(health.starts_with("HTTP/1.1 200 OK"));
-        assert!(health.ends_with("ok\\n"));
+        assert!(health.ends_with("ok\n"));
 
         let metrics = request(
             addr,
-            "GET /metrics HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n",
+            "GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n",
         )
         .await;
         assert!(metrics.starts_with("HTTP/1.1 200 OK"));
@@ -531,31 +531,31 @@ mod metrics_http_tests {
 
         let head = request(
             addr,
-            "HEAD /metrics HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n",
+            "HEAD /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n",
         )
         .await;
         assert!(head.starts_with("HTTP/1.1 200 OK"));
         assert!(!head.contains("netscope_events_total"));
         let get_length = metrics
-            .split("\\r\\n")
+            .split("\r\n")
             .find_map(|line| line.strip_prefix("Content-Length: "))
             .unwrap();
         let head_length = head
-            .split("\\r\\n")
+            .split("\r\n")
             .find_map(|line| line.strip_prefix("Content-Length: "))
             .unwrap();
         assert_eq!(get_length, head_length);
 
         let missing = request(
             addr,
-            "GET /missing HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n",
+            "GET /missing HTTP/1.1\r\nHost: localhost\r\n\r\n",
         )
         .await;
         assert!(missing.starts_with("HTTP/1.1 404 Not Found"));
 
         let wrong_method = request(
             addr,
-            "POST /metrics HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n",
+            "POST /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n",
         )
         .await;
         assert!(wrong_method.starts_with("HTTP/1.1 405 Method Not Allowed"));
