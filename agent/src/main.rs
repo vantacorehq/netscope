@@ -255,7 +255,7 @@ fn attach(ebpf: &mut Ebpf, cgroup: &Path) -> Result<Links, Fail> {
             .attach(&file, CgroupSkbAttachType::Ingress, CgroupAttachMode::Single)
             .map_err(|err| classify(err.into()))?
     };
-    let egress_id = {
+    let egress_result = (|| {
         let egress: &mut CgroupSkb = ebpf
             .program_mut("netscope_egress")
             .context("program netscope_egress missing")
@@ -265,7 +265,21 @@ fn attach(ebpf: &mut Ebpf, cgroup: &Path) -> Result<Links, Fail> {
         egress.load().map_err(|err| classify(err.into()))?;
         egress
             .attach(&file, CgroupSkbAttachType::Egress, CgroupAttachMode::Single)
-            .map_err(|err| classify(err.into()))?
+            .map_err(|err| classify(err.into()))
+    })();
+    let egress_id = match egress_result {
+        Ok(id) => id,
+        Err(error) => {
+            // Ingress was already attached. Roll it back if the second
+            // attachment fails so a failed startup never leaves half of the
+            // observer installed on the target cgroup.
+            if let Some(program) = ebpf.program_mut("netscope_ingress") {
+                if let Ok(program) = <&mut CgroupSkb>::try_from(program) {
+                    let _ = program.detach(ingress_id);
+                }
+            }
+            return Err(error);
+        }
     };
     eprintln!("netscope: attached cgroup_skb ingress+egress");
     Ok(Links {
