@@ -109,7 +109,9 @@ impl Table {
                 .iter()
                 .map(|(key, flow)| (*key, flow.last_ms))
                 .collect();
-            oldest.sort_unstable_by_key(|(_, last_ms)| *last_ms);
+            if remove_count < oldest.len() {
+                oldest.select_nth_unstable_by_key(remove_count - 1, |(_, last_ms)| *last_ms);
+            }
             for (key, _) in oldest.into_iter().take(remove_count) {
                 self.flows.remove(&key);
             }
