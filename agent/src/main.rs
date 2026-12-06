@@ -362,20 +362,59 @@ async fn serve_metrics(
             tokio::spawn(async move {
                 let _permit = permit;
                 let mut buf = [0u8; 1024];
-                let request = tokio::time::timeout(Duration::from_millis(500), socket.read(&mut buf)).await;
-                if !matches!(request, Ok(Ok(n)) if n > 0) {
+                let read_result = tokio::time::timeout(Duration::from_millis(500), async {
+                    let mut used = 0usize;
+                    loop {
+                        if used == buf.len() {
+                            break;
+                        }
+                        let count = socket.read(&mut buf[used..]).await?;
+                        if count == 0 {
+                            break;
+                        }
+                        used += count;
+                        if buf[..used].windows(4).any(|window| window == b"\r\n\r\n") {
+                            break;
+                        }
+                    }
+                    Ok::<usize, std::io::Error>(used)
+                }).await;
+                let Ok(Ok(used)) = read_result else {
+                    return;
+                };
+                if used == 0 {
                     return;
                 }
-                let body = {
-                    let snap = table.lock().expect("table").snapshot();
-                    render(&snap)
+
+                let request_line = String::from_utf8_lossy(&buf[..used]);
+                let mut parts = request_line.lines().next().unwrap_or("").split_ascii_whitespace();
+                let method = parts.next().unwrap_or("");
+                let target = parts.next().unwrap_or("");
+                let version = parts.next().unwrap_or("");
+                let (status, body, content_length) = if version != "HTTP/1.0" && version != "HTTP/1.1" {
+                    ("400 Bad Request", "bad request\n".to_string(), 12usize)
+                } else if target == "/metrics" && (method == "GET" || method == "HEAD") {
+                    let metrics = {
+                        let snap = table.lock().expect("table").snapshot();
+                        render(&snap)
+                    };
+                    let length = metrics.len();
+                    let body = if method == "HEAD" { String::new() } else { metrics };
+                    ("200 OK", body, length)
+                } else if target == "/healthz" && method == "GET" {
+                    ("200 OK", "ok\n".to_string(), 3usize)
+                } else if target == "/metrics" || target == "/healthz" {
+                    ("405 Method Not Allowed", "method not allowed\n".to_string(), 20usize)
+                } else {
+                    ("404 Not Found", "not found\n".to_string(), 11usize)
                 };
                 let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
+                    "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {content_length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
                 );
                 let _ = socket.write_all(header.as_bytes()).await;
-                let _ = socket.write_all(body.as_bytes()).await;
+                if !body.is_empty() {
+                    let _ = socket.write_all(body.as_bytes()).await;
+                }
             });
         }
     });
