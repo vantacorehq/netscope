@@ -134,43 +134,99 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
 
 #[inline(always)]
 fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
-    let next: u8 = ctx.load(6).ok()?;
-    if next != PROTO_TCP && next != PROTO_UDP {
+    let payload = usize::from(u16::from_be(ctx.load(4).ok()?));
+    let mut next: u8 = ctx.load(6).ok()?;
+    let mut transport_offset = 40usize;
+    let mut remaining = payload;
+    let mut fragmented_more = false;
+    let mut saw_fragment = false;
+
+    // Walk a bounded extension chain. The fixed iteration cap keeps verifier
+    // complexity predictable while covering the common IPv6 extension types.
+    let mut extensions = 0;
+    while next != PROTO_TCP && next != PROTO_UDP {
+        if extensions >= 6 {
+            return None;
+        }
+        let extension_len = match next {
+            // Hop-by-Hop, Routing and Destination Options.
+            0 | 43 | 60 => {
+                let following = ctx.load(transport_offset).ok()?;
+                let hdr_ext_len: u8 = ctx.load(transport_offset + 1).ok()?;
+                let len = (usize::from(hdr_ext_len) + 1) * 8;
+                if len > remaining {
+                    return None;
+                }
+                next = following;
+                len
+            }
+            // Fragment header. Non-initial fragments have no transport header.
+            44 => {
+                if saw_fragment || remaining < 8 {
+                    return None;
+                }
+                saw_fragment = true;
+                let following = ctx.load(transport_offset).ok()?;
+                let fragment = u16::from_be(ctx.load(transport_offset + 2).ok()?);
+                if fragment & 0xfff8 != 0 {
+                    return None;
+                }
+                fragmented_more = fragment & 1 != 0;
+                next = following;
+                8
+            }
+            // Authentication Header uses a four-byte length unit.
+            51 => {
+                let following = ctx.load(transport_offset).ok()?;
+                let payload_len: u8 = ctx.load(transport_offset + 1).ok()?;
+                let len = (usize::from(payload_len) + 2) * 4;
+                if len > remaining {
+                    return None;
+                }
+                next = following;
+                len
+            }
+            // ESP, No Next Header and unknown extension protocols are not parsed.
+            _ => return None,
+        };
+        if extension_len > remaining {
+            return None;
+        }
+        transport_offset += extension_len;
+        remaining -= extension_len;
+        extensions += 1;
+    }
+
+    let transport_len = if next == PROTO_TCP { 20usize } else { 8usize };
+    if remaining < transport_len {
         return None;
     }
-    let payload: u16 = u16::from_be(ctx.load(4).ok()?);
-    let transport_len: u16 = if next == PROTO_TCP { 20 } else { 8 };
-    if payload < transport_len {
-        return None;
-    }
-    // IPv6 extension headers are deliberately not walked; next must be
-    // TCP or UDP and the complete minimum transport header must be present.
     let _last_transport_byte: u8 =
-        ctx.load(40 + usize::from(transport_len) - 1).ok()?;
+        ctx.load(transport_offset + transport_len - 1).ok()?;
     if next == PROTO_TCP {
-        let tcp_offset_byte: u8 = ctx.load(52).ok()?;
-        let data_offset = tcp_offset_byte >> 4;
-        let tcp_header_len = u16::from(data_offset) * 4;
-        if tcp_header_len < 20 || tcp_header_len > payload {
+        let tcp_offset_byte: u8 = ctx.load(transport_offset + 12).ok()?;
+        let tcp_header_len = usize::from(tcp_offset_byte >> 4) * 4;
+        if tcp_header_len < 20 || tcp_header_len > remaining {
             return None;
         }
     } else {
-        let udp_len: u16 = u16::from_be(ctx.load(44).ok()?);
-        // This parser intentionally does not implement IPv6 jumbograms;
-        // the UDP datagram must fit inside the advertised IPv6 payload.
-        if udp_len < 8 || udp_len > payload {
+        let udp_len = usize::from(u16::from_be(ctx.load(transport_offset + 4).ok()?));
+        // The UDP length may exceed this packet's payload only for the first
+        // fragment of a fragmented datagram. Jumbograms remain unsupported.
+        if udp_len < 8 || (!fragmented_more && udp_len > remaining) {
             return None;
         }
     }
+
     let mut event = NetEvent::zero();
     event.saddr = load16(ctx, 8)?;
     event.daddr = load16(ctx, 24)?;
-    event.sport = u16::from_be(ctx.load(40).ok()?);
-    event.dport = u16::from_be(ctx.load(42).ok()?);
+    event.sport = u16::from_be(ctx.load(transport_offset).ok()?);
+    event.dport = u16::from_be(ctx.load(transport_offset + 2).ok()?);
     event.proto = next;
     event.dir = dir;
     event.family = FAMILY_V6;
-    event.bytes = u32::from(payload).saturating_add(40);
+    event.bytes = u32::from(payload as u16).saturating_add(40);
     Some(event)
 }
 
