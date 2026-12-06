@@ -43,7 +43,7 @@ On a machine where cgroup-bpf attach is allowed, the same binary is what you run
 
 ```
 cgroup/skb ingress + egress
-        |  IPv4 (no options) and IPv6 (no extension headers)
+        |  IPv4 (no options) and IPv6 (bounded common extension-header chain)
         |  ringbuf NetEvent: addrs, ports, proto, direction, IP length
         v
 agent reader thread
@@ -143,7 +143,7 @@ UDP/53
 - No BTF on the build kernel, so no CO-RE and no fentry/fexit. Not shipped.
 - No tracefs and `CONFIG_KPROBES` / `CONFIG_FTRACE` are off. Tracepoints and kprobes are not shipped.
 - No BPF JIT. The interpreter is what would run the program. It was not reached, because attach failed first.
-- IPv4 options, non-initial IPv4 fragments and IPv6 extension headers are ignored. First IPv4 fragments are counted only when the source/destination ports are present. Offsets are constants so the verifier does not see a variable `skb` load.
+- IPv4 options and non-initial IPv4 fragments are ignored. IPv6 walks up to six Hop-by-Hop, Routing, Fragment, AH and Destination Options headers; non-initial fragments, ESP, jumbograms, unknown extension protocols and longer chains are ignored. The transport header is loaded only after the bounded walk.
 - BPF-to-BPF calls are not used. This kernel rejects them without init-namespace `CAP_BPF`.
 - Pid is best-effort from `/proc`. Short-lived sockets can disappear before the 500ms scan. The packet is still counted, with pid 0.
 - Ring buffer is 1 MiB. Overflows increment a per-CPU drop counter; userspace sums the CPU slots for `netscope_ringbuf_drops_total`.
