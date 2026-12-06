@@ -324,9 +324,14 @@ async fn serve_metrics(
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let accept = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
-            let Ok(Ok((mut socket, _))) = accept else {
-                continue;
+            let accepted =
+                tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+            let (mut socket, _) = match accepted {
+                Err(_) => continue,
+                Ok(Ok(connection)) => connection,
+                // A persistent listener error must not turn this task into a
+                // tight retry loop that burns a CPU core.
+                Ok(Err(_)) => break,
             };
             let table = Arc::clone(&table);
             tokio::spawn(async move {
