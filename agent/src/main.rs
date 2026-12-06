@@ -404,9 +404,9 @@ async fn serve_metrics(
                 } else if target == "/healthz" && method == "GET" {
                     ("200 OK", "ok\n".to_string(), 3usize)
                 } else if target == "/metrics" || target == "/healthz" {
-                    ("405 Method Not Allowed", "method not allowed\n".to_string(), 20usize)
+                    ("405 Method Not Allowed", "method not allowed\n".to_string(), 19usize)
                 } else {
-                    ("404 Not Found", "not found\n".to_string(), 11usize)
+                    ("404 Not Found", "not found\n".to_string(), 10usize)
                 };
                 let header = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {content_length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
