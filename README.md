@@ -114,7 +114,7 @@ Exit codes:
 | 2 | The kernel or the privileges are not there (missing cgroup, `EPERM` on load or attach). |
 | 1 | Anything else, including a verifier rejection. |
 
-Metrics bind to localhost unless you pass another address. There is no auth. The HTTP listener serves `GET`/`HEAD /metrics` and `GET /healthz`; unknown paths return 404 and unsupported methods return 405.
+Metrics bind to localhost unless you pass another address. There is no auth. The HTTP listener serves `GET`/`HEAD /metrics` and `GET /healthz`; unknown paths return 404 and unsupported methods return 405. Request reads are capped at 500 ms, response writes at 2 s, and concurrent connections at 64.
 
 ```
 GET /metrics
