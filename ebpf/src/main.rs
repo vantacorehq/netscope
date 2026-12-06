@@ -10,8 +10,9 @@
 //! function below is `#[inline(always)]` and the section itself contains only
 //! helpers (`bpf_skb_load_bytes`, `bpf_ringbuf_output`, `bpf_map_lookup_elem`).
 //!
-//! Only fixed header offsets are read. IPv4 packets with options, fragmented
-//! non-initial IPv4 packets, and IPv6 extension headers are ignored.
+//! IPv4 packets with options and non-initial fragments are ignored. IPv6
+//! walks at most six Hop-by-Hop, Routing, Fragment, AH, or Destination
+//! Options headers; ESP, unknown extensions, and jumbograms are unsupported.
 
 #![no_std]
 #![no_main]
