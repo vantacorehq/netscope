@@ -596,11 +596,11 @@ mod metrics_http_tests {
         });
         let response = request(
             addr,
-            "GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n",
+            "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n",
         )
         .await;
         assert!(response.starts_with("HTTP/1.1 200 OK"));
-        assert!(response.ends_with("ok\\n"));
+        assert!(response.ends_with("ok\n"));
         ui_worker.await.unwrap();
         stop.store(true, Ordering::Release);
     }
