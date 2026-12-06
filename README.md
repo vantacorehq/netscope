@@ -59,8 +59,8 @@ id come from `/proc`. A listening socket (remote address 0) is matched to an
 established flow on the same local address, port and protocol.
 Exact socket tuples are indexed for the join; listener fallbacks are indexed
 by protocol, address family and local port, so enrichment does not scan every
-`/proc` owner for every flow. Exact established-socket matches take priority
-over wildcard listeners.
+`/proc` owner for every flow. Exact established-socket matches take priority, followed by local-address
+listeners and then wildcard listeners.
 
 `bytes` is the IPv4 total length, or the IPv6 payload length plus 40. It is
 the skb length at the hook, not a value returned by `send` or `recv`.
