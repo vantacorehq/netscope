@@ -106,7 +106,9 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
         }
     } else {
         let udp_len: u16 = u16::from_be(ctx.load(24).ok()?);
-        if udp_len < 8 {
+        // UDP length includes its 8-byte header and must fit inside the
+        // IPv4 payload. Reject malformed lengths rather than exporting them.
+        if udp_len < 8 || udp_len > total - 20 {
             return None;
         }
     }
@@ -151,7 +153,9 @@ fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
         }
     } else {
         let udp_len: u16 = u16::from_be(ctx.load(44).ok()?);
-        if udp_len < 8 {
+        // This parser intentionally does not implement IPv6 jumbograms;
+        // the UDP datagram must fit inside the advertised IPv6 payload.
+        if udp_len < 8 || udp_len > payload {
             return None;
         }
     }
