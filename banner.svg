@@ -1,23 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="500" viewBox="0 0 1600 500" role="img" aria-labelledby="title desc">
-<title id="title">NETSCOPE — Kernel network observability</title><desc id="desc">A layered Linux networking observability pipeline from kernel hooks through eBPF parsing and ring-buffer transport into flow intelligence.</desc>
-<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#061014"/><stop offset=".5" stop-color="#10232a"/><stop offset="1" stop-color="#060b0f"/></linearGradient><radialGradient id="aura"><stop stop-color="#3b9b91" stop-opacity=".24"/><stop offset="1" stop-color="#3b9b91" stop-opacity="0"/></radialGradient><linearGradient id="teal" x2="1" y2="0"><stop stop-color="#347f7c"/><stop offset=".5" stop-color="#b4e5d8"/><stop offset="1" stop-color="#438e8c"/></linearGradient><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#a9e2d8" fill-opacity=".13"/></pattern><filter id="glow"><feGaussianBlur stdDeviation="10"/></filter></defs>
-<rect width="1600" height="500" fill="url(#bg)"/><ellipse cx="1180" cy="235" rx="560" ry="370" fill="url(#aura)"/><rect width="1600" height="500" fill="url(#dots)"/>
-<path d="M0 34H1600M0 466H1600" stroke="#4f9992" stroke-opacity=".4"/><path d="M58 70H1542" stroke="#4b8582" stroke-opacity=".25"/>
-<g fill="#8bc8be" font-family="monospace" font-size="11" letter-spacing="3"><text x="76" y="92">VANTACORE SYSTEMS / LINUX OBSERVABILITY</text><text x="1524" y="92" text-anchor="end">05 — KERNEL TELEMETRY</text></g>
-<text x="72" y="222" fill="#eff8f4" font-family="Arial,sans-serif" font-size="98" font-weight="700" letter-spacing="-3">NETSCOPE</text>
-<text x="78" y="272" fill="#a9c8c1" font-family="monospace" font-size="17" letter-spacing="2">eBPF  /  SOCKET OWNERSHIP  /  FLOW TELEMETRY  /  PROMETHEUS</text>
-<path d="M78 306H620" stroke="#4c827c"/><path d="M78 316H390" stroke="#b5e5d7" stroke-width="2"/>
-<g fill="#709b93" font-family="monospace" font-size="10" letter-spacing="2"><text x="78" y="350">KERNEL SPACE</text><text x="230" y="350">RING BUFFER</text><text x="390" y="350">USER SPACE</text><text x="520" y="350">FLOW INDEX</text></g>
-<g transform="translate(770 90)">
- <rect x="0" y="0" width="760" height="310" rx="3" fill="#08151a" stroke="#4b8984"/>
- <rect x="12" y="12" width="736" height="286" fill="none" stroke="#234d4d"/>
- <g fill="#0e2228" stroke="#57958e" stroke-width="1.5"><rect x="34" y="72" width="145" height="92"/><rect x="230" y="72" width="145" height="92"/><rect x="426" y="72" width="145" height="92"/><rect x="622" y="72" width="104" height="92"/><rect x="230" y="220" width="341" height="54"/></g>
- <g fill="#d4eee4" font-family="monospace" text-anchor="middle"><text x="106" y="110" font-size="13">CGROUP / SKB</text><text x="106" y="132" font-size="10">KERNEL HOOKS</text><text x="302" y="110" font-size="13">eBPF</text><text x="302" y="132" font-size="10">PACKET PARSER</text><text x="498" y="110" font-size="13">RING BUFFER</text><text x="498" y="132" font-size="10">EVENT STREAM</text><text x="674" y="110" font-size="12">FLOW</text><text x="674" y="132" font-size="10">INDEX</text><text x="400" y="243" font-size="12">USERSPACE COLLECTOR / METRICS / TUI</text></g>
- <path d="M179 118H230M375 118H426M571 118H622M674 164V194H400V220" fill="none" stroke="url(#teal)" stroke-width="3"/>
- <g fill="#a9e3d7"><path d="M222 111l10 7-10 7zM418 111l10 7-10 7zM614 111l10 7-10 7zM393 212l7 10 7-10z"/></g>
- <path d="M106 164V194H230M571 247H710V194" fill="none" stroke="#4b8b83" stroke-width="1.5" stroke-dasharray="5 7"/>
- <g fill="#7bb7aa" font-family="monospace" font-size="9"><text x="34" y="48">INGRESS / EGRESS</text><text x="726" y="48" text-anchor="end">OBSERVABILITY OUTPUT</text><text x="400" y="286" text-anchor="middle">PROMETHEUS EXPORTER  •  INTERACTIVE TUI</text></g>
- <path d="M34 292H726" stroke="#326b68"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="500" viewBox="0 0 1600 500" role="img" aria-labelledby="t d">
+<title id="t">NetScope — Linux network observability</title><desc id="d">An eBPF packet observation pipeline flows from cgroup hooks through a ring buffer into userspace flow correlation and Prometheus metrics.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#061014"/><stop offset=".55" stop-color="#102127"/><stop offset="1" stop-color="#070b0e"/></linearGradient><linearGradient id="teal" x2="1"><stop stop-color="#387b78"/><stop offset=".5" stop-color="#b4ddd0"/><stop offset="1" stop-color="#4b9289"/></linearGradient><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#b7e2d7" fill-opacity=".11"/></pattern></defs>
+<rect width="1600" height="500" fill="url(#bg)"/><rect width="1600" height="500" fill="url(#dots)"/><path d="M64 42H1536M64 458H1536" stroke="#4b8881" stroke-opacity=".55"/>
+<g fill="#8ebdb2" font-family="monospace" font-size="12" letter-spacing="3"><text x="78" y="78">VANTACORE SYSTEMS / LINUX KERNEL OBSERVABILITY</text><text x="1522" y="78" text-anchor="end">eBPF · CGROUP/SKB</text></g>
+<text x="76" y="220" fill="#eef5f0" font-family="Arial,sans-serif" font-size="94" font-weight="700" letter-spacing="-3">NETSCOPE</text>
+<text x="82" y="270" fill="#a8c8bd" font-family="monospace" font-size="16" letter-spacing="2">PACKET EVENTS / PROCESS CORRELATION / LIVE FLOW TELEMETRY</text>
+<path d="M82 306H620" stroke="url(#teal)" stroke-width="2"/>
+<g fill="#789f95" font-family="monospace" font-size="10" letter-spacing="2"><text x="82" y="340">KERNEL HOOKS</text><text x="245" y="340">RING BUFFER</text><text x="410" y="340">FLOW CORRELATION</text></g>
+<g transform="translate(790 106)">
+ <rect x="0" y="0" width="690" height="274" fill="#081519" stroke="#4c8a81"/>
+ <g fill="#10282b" stroke="#639b90" stroke-width="1.4"><rect x="26" y="52" width="142" height="82"/><rect x="204" y="52" width="142" height="82"/><rect x="382" y="52" width="142" height="82"/><rect x="560" y="52" width="104" height="82"/><rect x="204" y="188" width="320" height="48"/></g>
+ <g fill="#d4e9df" font-family="monospace" text-anchor="middle"><text x="97" y="84" font-size="12">CGROUP / SKB</text><text x="97" y="105" font-size="10">INGRESS · EGRESS</text><text x="275" y="84" font-size="12">eBPF</text><text x="275" y="105" font-size="10">BOUNDED PARSER</text><text x="453" y="84" font-size="12">RING BUFFER</text><text x="453" y="105" font-size="10">EVENT TRANSPORT</text><text x="612" y="84" font-size="11">FLOW</text><text x="612" y="105" font-size="10">INDEX</text><text x="364" y="217" font-size="11">USERSPACE / PROC JOIN / TUI / METRICS</text></g>
+ <path d="M168 93H204M346 93H382M524 93H560M612 134V164H364V188" fill="none" stroke="url(#teal)" stroke-width="3"/>
+ <g fill="#b7e2d7"><path d="M197 86l9 7-9 7zM375 86l9 7-9 7zM553 86l9 7-9 7zM357 180l7 9 7-9z"/></g>
+ <path d="M26 164H664" stroke="#3c716d" stroke-dasharray="4 7"/>
+ <g fill="#82b2a6" font-family="monospace" font-size="10" letter-spacing="1"><text x="26" y="184">OBSERVED PACKET</text><text x="664" y="184" text-anchor="end">PROCESS-ENRICHED FLOWS</text><text x="364" y="260" text-anchor="middle">PROMETHEUS EXPORTER · TERMINAL INTERFACE</text></g>
 </g>
-<path d="M56 430H1544" stroke="#386d68" stroke-opacity=".75"/><text x="78" y="452" fill="#668f88" font-family="monospace" font-size="10" letter-spacing="2">NETSCOPE  •  VANTACORE SYSTEMS</text>
+<text x="82" y="426" fill="#668d84" font-family="monospace" font-size="10" letter-spacing="2">REAL KERNEL EVENTS ONLY  /  NO SYNTHETIC FLOWS  /  LINUX</text>
 </svg>
