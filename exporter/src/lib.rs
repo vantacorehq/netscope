@@ -14,6 +14,13 @@ pub fn render(snapshot: &Snapshot) -> String {
     );
     push_counter(
         &mut out,
+        "netscope_invalid_events_total",
+        "Ring-buffer records rejected because their size or ABI fields were invalid.",
+        &[],
+        snapshot.invalid_events,
+    );
+    push_counter(
+        &mut out,
         "netscope_ringbuf_drops_total",
         "Packets parsed but not delivered because the ring buffer was full.",
         &[],
