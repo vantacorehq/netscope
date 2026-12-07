@@ -24,6 +24,7 @@ pub struct Flow {
 pub struct Snapshot {
     pub flows: Vec<Flow>,
     pub events: u64,
+    pub invalid_events: u64,
     pub drops: u64,
     pub bytes: u64,
 }
@@ -35,6 +36,7 @@ const PRUNE_INTERVAL_MS: u64 = 5_000;
 pub struct Table {
     flows: HashMap<FlowKey, Flow>,
     pub events: u64,
+    pub invalid_events: u64,
     pub drops: u64,
     max_flows: usize,
     flow_ttl_ms: u64,
@@ -53,6 +55,7 @@ impl Table {
         Self {
             flows: HashMap::new(),
             events: 0,
+            invalid_events: 0,
             drops: 0,
             max_flows: max_flows.max(1),
             flow_ttl_ms,
@@ -117,6 +120,10 @@ impl Table {
             }
         }
         self.last_prune_ms = now_ms;
+    }
+
+    pub fn record_invalid_event(&mut self) {
+        self.invalid_events = self.invalid_events.saturating_add(1);
     }
 
     pub fn set_drops(&mut self, drops: u64) {
@@ -197,6 +204,7 @@ impl Table {
         Snapshot {
             flows,
             events: self.events,
+            invalid_events: self.invalid_events,
             drops: self.drops,
             bytes,
         }
