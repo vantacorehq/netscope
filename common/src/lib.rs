@@ -44,7 +44,24 @@ impl NetEvent {
         let valid_direction = self.dir == DIR_RX || self.dir == DIR_TX;
         let valid_protocol = self.proto == PROTO_TCP || self.proto == PROTO_UDP;
         let valid_family = self.family == FAMILY_V4 || self.family == FAMILY_V6;
-        valid_direction && valid_protocol && valid_family && self.bytes > 0
+        let valid_reserved = self._pad == 0;
+        let mut valid_v4_padding = true;
+        if self.family == FAMILY_V4 {
+            let mut index = 4;
+            while index < 16 {
+                if self.saddr[index] != 0 || self.daddr[index] != 0 {
+                    valid_v4_padding = false;
+                    break;
+                }
+                index += 1;
+            }
+        }
+        valid_direction
+            && valid_protocol
+            && valid_family
+            && valid_reserved
+            && valid_v4_padding
+            && self.bytes > 0
     }
 
     pub const fn zero() -> Self {
