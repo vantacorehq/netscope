@@ -114,7 +114,7 @@ Exit codes:
 | 2 | The kernel or the privileges are not there (missing cgroup, `EPERM` on load or attach). |
 | 1 | Anything else, including a verifier rejection. |
 
-Metrics bind to localhost unless you pass another address. There is no auth. The HTTP listener serves `GET`/`HEAD /metrics` and `GET /healthz`; unknown paths return 404 and unsupported methods return 405. Request reads are capped at 500 ms, response writes at 2 s, and concurrent connections at 64.
+Metrics bind to localhost unless you pass another address. For non-loopback deployments, set `NETSCOPE_METRICS_TOKEN` to a high-entropy secret (at least 32 bytes); `/metrics` then requires `Authorization: Bearer <token>`. `/healthz` remains unauthenticated for health probes. Without a token, metrics are unauthenticated, so keep the listener on loopback or protect it with a trusted network boundary. The HTTP listener serves `GET`/`HEAD /metrics` and `GET /healthz`; unknown paths return 404 and unsupported methods return 405. Request reads are capped at 500 ms, response writes at 2 s, and concurrent connections at 64.
 
 ```
 GET /metrics
