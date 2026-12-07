@@ -100,6 +100,32 @@ impl FlowKey {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validates_packet_event_abi_fields() {
+        let mut event = NetEvent::zero();
+        assert!(!event.is_valid());
+        event.bytes = 64;
+        event.proto = PROTO_TCP;
+        event.dir = DIR_RX;
+        event.family = FAMILY_V4;
+        assert!(event.is_valid());
+        event.dir = 9;
+        assert!(!event.is_valid());
+        event.dir = DIR_TX;
+        event.proto = 1;
+        assert!(!event.is_valid());
+        event.proto = PROTO_UDP;
+        event.family = 9;
+        assert!(!event.is_valid());
+        event.family = FAMILY_V6;
+        event.bytes = 0;
+        assert!(!event.is_valid());
+    }
+}
+
 pub fn proto_name(proto: u8) -> &'static str {
     match proto {
         PROTO_TCP => "tcp",
