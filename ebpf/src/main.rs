@@ -99,7 +99,8 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
     }
     // Later IPv4 fragments do not contain the transport header.
     let fragment: u16 = u16::from_be(ctx.load(6).ok()?);
-    if fragment & 0x1fff != 0 {
+    // Reject the reserved flag and non-initial fragments. DF and MF are valid.
+    if fragment & 0x9fff != 0 {
         return None;
     }
     // Validate that the full minimum transport header is present in the skb.
@@ -179,7 +180,8 @@ fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
                 saw_fragment = true;
                 let following = ctx.load(transport_offset).ok()?;
                 let fragment = u16::from_be(ctx.load(transport_offset + 2).ok()?);
-                if fragment & 0xfff8 != 0 {
+                // Reject reserved bits and non-initial fragments.
+                if fragment & 0xfffe != 0 {
                     return None;
                 }
                 fragmented_more = fragment & 1 != 0;
@@ -190,6 +192,10 @@ fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
             51 => {
                 let following = ctx.load(transport_offset).ok()?;
                 let payload_len: u8 = ctx.load(transport_offset + 1).ok()?;
+                // RFC 4302's minimum AH length is 12 bytes (Payload Len >= 1).
+                if payload_len == 0 {
+                    return None;
+                }
                 let len = (usize::from(payload_len) + 2) * 4;
                 if len > remaining {
                     return None;
