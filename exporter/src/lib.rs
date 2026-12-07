@@ -92,6 +92,14 @@ mod tests {
     }
 
     #[test]
+    fn exports_invalid_event_counter() {
+        let mut table = Table::default();
+        table.record_invalid_event();
+        let text = render(&table.snapshot());
+        assert!(text.contains("netscope_invalid_events_total 1\n"));
+    }
+
+    #[test]
     fn renders_counters_and_a_flow() {
         let mut table = Table::default();
         let mut ev = NetEvent::zero();
