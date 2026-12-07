@@ -37,7 +37,7 @@ pub fn draw(frame: &mut Frame, snapshot: &Snapshot) {
     let active = snapshot
         .flows
         .iter()
-        .filter(|flow| flow.tx + flow.rx > 0)
+        .filter(|flow| flow.tx.saturating_add(flow.rx) > 0)
         .count();
     let pids = distinct_pids(snapshot);
     stat(frame, stats[0], "FLOWS", &snapshot.flows.len().to_string());
@@ -122,7 +122,7 @@ fn flow_row(flow: &Flow) -> Row<'_> {
     } else if flow.container.is_empty() {
         format!("{} {}", flow.pid, flow.comm)
     } else {
-        format!("{} {}", flow.pid, &flow.container[..flow.container.len().min(8)])
+        format!("{} {}", flow.pid, truncate_chars(&flow.container, 8))
     };
     Row::new([
         Cell::from(proto_name(flow.key.proto).to_string()),
@@ -132,6 +132,10 @@ fn flow_row(flow: &Flow) -> Row<'_> {
         Cell::from(grouped(flow.rx)),
         Cell::from(proc),
     ])
+}
+
+fn truncate_chars(value: &str, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
 }
 
 fn distinct_pids(snapshot: &Snapshot) -> usize {
@@ -165,6 +169,35 @@ mod tests {
     use netscope_common::{DIR_TX, FAMILY_V4, NetEvent, PROTO_UDP};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+
+    #[test]
+    fn truncates_container_ids_on_utf8_character_boundaries() {
+        assert_eq!(truncate_chars("容器識別子-123", 4), "容器識別");
+        assert_eq!(truncate_chars("short", 8), "short");
+        assert_eq!(truncate_chars("", 8), "");
+    }
+
+    #[test]
+    fn active_flow_count_does_not_overflow() {
+        let mut table = Table::default();
+        let mut event = NetEvent::zero();
+        event.saddr[..4].copy_from_slice(&[10, 0, 0, 1]);
+        event.daddr[..4].copy_from_slice(&[10, 0, 0, 2]);
+        event.sport = 1000;
+        event.dport = 80;
+        event.bytes = u32::MAX;
+        event.proto = PROTO_UDP;
+        event.dir = DIR_TX;
+        event.family = FAMILY_V4;
+        table.ingest(&event, 1);
+        let key = FlowKey::from_event(&event);
+        let flow = table.flows.get_mut(&key).unwrap();
+        flow.tx = u64::MAX;
+        flow.rx = u64::MAX;
+        let snapshot = table.snapshot();
+        assert_eq!(snapshot.flows.len(), 1);
+        assert!(snapshot.flows[0].tx.saturating_add(snapshot.flows[0].rx) > 0);
+    }
 
     #[test]
     fn draws_the_connection_it_was_given() {
