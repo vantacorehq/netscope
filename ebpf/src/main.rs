@@ -87,6 +87,11 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
         return None;
     }
     let total: u16 = u16::from_be(ctx.load(2).ok()?);
+    // The IP header is untrusted input. Never account bytes that the skb
+    // does not actually contain (truncated or malformed packet lengths).
+    if u32::from(total) > ctx.len() {
+        return None;
+    }
     // Require the complete minimum TCP/UDP header.
     let transport_len: u16 = if proto == PROTO_TCP { 20 } else { 8 };
     if total < 20 + transport_len {
@@ -136,6 +141,11 @@ fn parse_v4(ctx: &SkBuffContext, dir: u8, ver_ihl: u8) -> Option<NetEvent> {
 #[inline(always)]
 fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
     let payload = usize::from(u16::from_be(ctx.load(4).ok()?));
+    // Jumbograms are unsupported; for ordinary IPv6 packets the declared
+    // payload plus the fixed header must fit inside the actual skb.
+    if 40u32 + payload as u32 > ctx.len() {
+        return None;
+    }
     let mut next: u8 = ctx.load(6).ok()?;
     let mut transport_offset = 40usize;
     let mut remaining = payload;
