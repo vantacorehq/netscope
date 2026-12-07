@@ -106,7 +106,8 @@ fn run(opt: Opt) -> Result<(), Fail> {
             let mut saw = false;
             while let Some(item) = ring.next() {
                 saw = true;
-                if item.len() < std::mem::size_of::<NetEvent>() {
+                if item.len() != std::mem::size_of::<NetEvent>() {
+                    reader_table.lock().expect("table").record_invalid_event();
                     continue;
                 }
                 let mut event = NetEvent::zero();
@@ -116,6 +117,10 @@ fn run(opt: Opt) -> Result<(), Fail> {
                         &mut event as *mut NetEvent as *mut u8,
                         std::mem::size_of::<NetEvent>(),
                     );
+                }
+                if !event.is_valid() {
+                    reader_table.lock().expect("table").record_invalid_event();
+                    continue;
                 }
                 reader_table.lock().expect("table").ingest(&event, now_ms());
             }
