@@ -662,6 +662,36 @@ mod metrics_http_tests {
         stop.store(true, Ordering::Relaxed);
     }
 
+    #[tokio::test]
+    async fn protected_metrics_reject_missing_tokens_and_keep_health_public() {
+        let table = Arc::new(Mutex::new(Table::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let token: Arc<str> = Arc::from("0123456789abcdef0123456789abcdef");
+        let addr = serve_metrics(
+            "127.0.0.1:0".parse().unwrap(),
+            table,
+            Arc::clone(&stop),
+            Some(Arc::clone(&token)),
+        )
+        .await
+        .unwrap();
+
+        let denied = request(addr, "GET /metrics HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n").await;
+        assert!(denied.starts_with("HTTP/1.1 401 Unauthorized"));
+
+        let allowed = request(
+            addr,
+            &format!("GET /metrics HTTP/1.1\\r\\nHost: localhost\\r\\nAuthorization: Bearer {token}\\r\\n\\r\\n"),
+        )
+        .await;
+        assert!(allowed.starts_with("HTTP/1.1 200 OK"));
+        assert!(allowed.contains("netscope_events_total"));
+
+        let health = request(addr, "GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n").await;
+        assert!(health.starts_with("HTTP/1.1 200 OK"));
+        stop.store(true, Ordering::Release);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn metrics_remain_responsive_while_blocking_ui_worker_runs() {
         let table = Arc::new(Mutex::new(Table::default()));
