@@ -1,186 +1,103 @@
 <p align="center">
-  <img src="banner.svg" alt="banner" width="100%">
+  <img src="banner.svg" alt="NetScope — Linux network observability" width="100%">
 </p>
 
 # NetScope
 
-Linux network observer. A cgroup/skb eBPF program parses TCP and UDP packets.
-Userspace correlates them with `/proc`, draws a terminal UI, and serves
-Prometheus text.
+**Linux network observability built around cgroup/skb eBPF events.**
 
-This is not a packet generator. If the kernel refuses the program, the process
-exits and says why. It does not invent flows.
+NetScope parses TCP and UDP packets in the kernel, transports bounded event records through a ring buffer, correlates flows with process metadata from `/proc`, and exposes a terminal interface and Prometheus endpoint. It reports observed events; it does not generate packets or fabricate flows.
 
-## What was actually run
+## Data path
 
-Build host: Linux `6.12.8+`, no `/sys/kernel/btf/vmlinux`, no BPF JIT
-(`bpf_jit_enable` absent, `CONFIG_BPF_JIT` unset), no tracefs, no kprobes.
-`/sys/fs/cgroup` is cgroup v2. `unprivileged_bpf_disabled=0`. The build ran as
-uid 0 inside a cgroup namespace.
-
-| Check | Result |
-|---|---|
-| `cargo test --workspace --exclude netscope-ebpf` | Userspace tests passed: 13 collector tests (including 200,000-event ingest), 2 exporter tests and 1 TUI test. The agent HTTP routing test runs separately after the eBPF object build and does not require kernel attach privileges. Collector ingest of 200_000 events on the final run: **1,749,434 events/s**. That number is the userspace `HashMap`, not the cost of the kernel hook. |
-| eBPF object | Built with aya 0.14, aya-ebpf 0.2.1, bpf-linker 0.13.0, nightly rustc + `rust-src`, target `bpfel-unknown-none`. |
-| `BPF_PROG_LOAD` of `cgroup_skb/ingress` and `cgroup_skb/egress` | Succeeded, after the programs were inlined. A BPF-to-BPF call (`src_reg = BPF_PSEUDO_CALL`) is rejected here with `EPERM` ("allowed for CAP_BPF and CAP_SYS_ADMIN") even though the process is uid 0. Helper calls (`bpf_skb_load_bytes`, `bpf_ringbuf_output`, `bpf_map_lookup_elem`) are accepted. |
-| `BPF_LINK_CREATE` onto `/sys/fs/cgroup` | **Failed: `EPERM`.** A trivial `return 1` program fails the same way, on the root cgroup and on a child. `BPF_PROG_ATTACH` returns `EINVAL`. No packet was counted in this environment. The live test sees exit code 2 and skips. It does not pass by fabricating a metric. |
-| `/proc/net/tcp` | Parsed on this machine. The IPv6 parser was checked against the kernel's documented little-endian word layout for `::1`. This host had no `tcp6` sockets to compare. |
-
-On a machine where cgroup-bpf attach is allowed, the same binary is what you run. That attach was not demonstrated here, so this README does not show a sample of live packet counters.
-
-## Layout
-
-| Crate | Role |
-|---|---|
-| `ebpf` | cgroup/skb programs. Built only for `bpfel-unknown-none` by the agent `build.rs`. Not a host `cargo test` target. |
-| `common` | `NetEvent`, the POD record shared with userspace. |
-| `collector` | Flow table and `/proc` join (pid, comm, cgroup container id). |
-| `exporter` | Prometheus text. |
-| `tui` | Ratatui drawing. Tested with `TestBackend`, no tty. |
-| `agent` | Loads, attaches, reads the ring, serves metrics, draws the UI. |
-
-## Architecture
-
-```
+```text
 cgroup/skb ingress + egress
-        |  IPv4 (no options) and IPv6 (bounded common extension-header chain)
-        |  ringbuf NetEvent: addrs, ports, proto, direction, IP length
-        v
-agent reader thread
-        |  every 500ms: /proc/net/{tcp,udp,tcp6,udp6} inode
-        |               -> /proc/<pid>/fd -> comm + cgroup
-        v
-flow table ---- TUI (ratatui)
-             \-- GET /metrics
+        │
+        ├─ bounded IPv4 / IPv6 parser
+        ▼
+     eBPF ring buffer
+        ▼
+   userspace agent
+        ├─ flow table
+        ├─ /proc socket and process correlation
+        ├─ terminal UI
+        └─ GET /metrics
 ```
 
-`cgroup_skb` cannot call `bpf_get_current_pid_tgid`. Pid, command and container
-id come from `/proc`. A listening socket (remote address 0) is matched to an
-established flow on the same local address, port and protocol.
-Exact socket tuples are indexed for the join; listener fallbacks are indexed
-by protocol, address family and local port, so enrichment does not scan every
-`/proc` owner for every flow. Exact established-socket matches take priority, followed by local-address
-listeners and then wildcard listeners.
+The eBPF program records addresses, ports, protocol, direction, and IP length. `cgroup_skb` does not expose the process id through `bpf_get_current_pid_tgid`; pid, command, and container metadata are enriched from `/proc`. Short-lived sockets may disappear before the 500 ms scan, in which case the packet remains counted with pid 0.
 
-`bytes` is the IPv4 total length, or the IPv6 payload length plus 40. It is
-the skb length at the hook, not a value returned by `send` or `recv`.
+## Workspace
 
-The programs return `1` on every path, including a parse miss. Anything else
-would drop the packet.
+| Crate | Responsibility |
+|---|---|
+| `ebpf` | cgroup/skb programs, built for `bpfel-unknown-none` |
+| `common` | POD `NetEvent` shared with userspace |
+| `collector` | Flow table and `/proc` join |
+| `exporter` | Prometheus text rendering |
+| `tui` | Ratatui terminal rendering |
+| `agent` | Loads and attaches programs, reads events, serves metrics, draws UI |
 
-Container id: a 12- or 64-hex run in the cgroup path, including
-`docker-<64 hex>.scope`. This host's `/proc/1/cgroup` is `0::/`, so no
-container id was observed.
+The collector indexes exact socket tuples and listener fallbacks by protocol, address family, and local port. Established-socket matches take priority over local-address and wildcard listeners.
 
-## Install
+## Build
 
-Userspace is stable Rust. The eBPF object needs:
+Userspace uses stable Rust. The eBPF object requires nightly Rust with `rust-src`, plus `bpf-linker` 0.13.0.
 
-- `nightly` with the `rust-src` component (`aya-build` uses `-Z build-std=core`)
-- `bpf-linker` 0.13.0 on `PATH`
-
-```sh
+```bash
 rustup toolchain install nightly --profile minimal --component rust-src
-# static bpf-linker, no system LLVM required
-curl -fsSL -o /tmp/bpf-linker.tar.zst \
-  https://github.com/aya-rs/bpf-linker/releases/download/v0.13.0/bpf-linker-x86_64-unknown-linux-musl.tar.zst
-tar -C "$HOME/.local/bin" --zstd -xf /tmp/bpf-linker.tar.zst
-export PATH="$HOME/.local/bin:$PATH"
-
+# Install bpf-linker 0.13.0 and put it on PATH.
 cargo test --workspace --exclude netscope-ebpf
 cargo build --release -p netscope
 ```
 
-`cargo test --workspace` without `--exclude netscope-ebpf` tries to build the
-eBPF crate for the host target and fails. The object is produced from
-`agent/build.rs`.
+A plain `cargo test --workspace` attempts to compile the eBPF crate for the host target and is not the supported userspace test command. The object is built through `agent/build.rs`.
 
 ## Run
 
-```sh
+```bash
 sudo ./target/release/netscope
 sudo ./target/release/netscope --headless --metrics 127.0.0.1:9108
 sudo ./target/release/netscope --cgroup /sys/fs/cgroup --duration-ms 10000 --headless
 ```
 
-The UI quits on `q` or Esc. `--headless` serves metrics until Ctrl-C or
-`--duration-ms`.
+The TUI exits on `q` or Esc. Headless mode serves metrics until Ctrl-C or the requested duration.
 
-Exit codes:
+Exit codes: 0 means attached, ran, and detached; 2 means required kernel support or privileges are unavailable; 1 means another error, including verifier rejection.
 
-| Code | Meaning |
-|---|---|
-| 0 | Attached, ran, detached. |
-| 2 | The kernel or the privileges are not there (missing cgroup, `EPERM` on load or attach). |
-| 1 | Anything else, including a verifier rejection. |
+## Metrics and access control
 
-Metrics bind to localhost by default. NetScope serves plaintext HTTP, not TLS: it therefore refuses non-loopback bind addresses unless you explicitly pass `--allow-insecure-metrics`. For remote scraping, the recommended deployment is a TLS reverse proxy in front of a loopback-bound NetScope listener. If you deliberately opt into direct plaintext exposure on a trusted network, set `NETSCOPE_METRICS_TOKEN` to a high-entropy secret (at least 32 bytes); `/metrics` then requires `Authorization: Bearer <token>`. The token is still transmitted without encryption in this mode. `/healthz` remains unauthenticated for health probes. The HTTP listener serves `GET`/`HEAD /metrics` and `GET /healthz`; unknown paths return 404 and unsupported methods return 405. Request reads are capped at 500 ms, response writes at 2 s, and concurrent connections at 64.
+The HTTP listener supports `GET`/`HEAD /metrics` and `GET /healthz`. Unknown paths return 404; unsupported methods return 405. Metrics bind to localhost by default. For non-loopback deployments, set `NETSCOPE_METRICS_TOKEN` to a high-entropy secret of at least 32 bytes; `/metrics` then requires `Authorization: Bearer <token>`. `/healthz` remains unauthenticated.
 
-```
-GET /metrics
-# HELP netscope_events_total Packets parsed by the cgroup/skb programs.
-# TYPE netscope_events_total counter
-netscope_events_total 0
-# HELP netscope_ringbuf_drops_total Packets parsed but not delivered because the ring buffer was full.
-# TYPE netscope_ringbuf_drops_total counter
-netscope_ringbuf_drops_total 0
-# HELP netscope_flow_bytes_total Bytes observed at the cgroup/skb hook, IP header included.
-# TYPE netscope_flow_bytes_total counter
-```
+Without a token, metrics are unauthenticated: keep the listener on loopback or protect it behind a trusted network boundary. Request reads are capped at 500 ms, response writes at 2 s, and concurrent connections at 64.
 
-A flow that has moved bytes is exported as
-`netscope_flow_bytes_total{dir,proto,laddr,lport,raddr,rport,pid,comm,container}`.
-The renderer test checks a single tx flow of 120 bytes; that is not a live
-capture.
+Exported counters include `netscope_events_total`, `netscope_ringbuf_drops_total`, and `netscope_flow_bytes_total`. Per-flow byte series include direction, protocol, local/remote addresses and ports, pid, command, and container id. Byte counts reflect IP packet length at the cgroup/skb hook, including the IP header.
 
-TUI, from the draw test at 120x24 (the values are the fixture, not a capture):
+## Kernel and parser boundaries
 
-```
-NETSCOPE  cgroup/skb  ·  real packets only
-CONNECTIONS
-UDP/53
-10.8.0.4:5353
-```
+- Requires Linux cgroup v2 and permission to load and attach cgroup/skb programs.
+- IPv4 options and non-initial IPv4 fragments are ignored.
+- IPv6 parsing follows at most six common extension headers. Non-initial fragments, ESP, jumbograms, unknown extension protocols, and longer chains are ignored.
+- eBPF programs return 1 on every path, including parse misses, so packets are not dropped by the observer.
+- The ring buffer is 1 MiB. Per-CPU drop counters are summed for the exported metric.
+- Flow state expires after five minutes idle and is capped at 100,000 entries.
+- Attaching to the root cgroup observes every process in that cgroup, including the agent.
 
-## Limits
+## Environment-specific validation
 
-- No BTF on the build kernel, so no CO-RE and no fentry/fexit. Not shipped.
-- No tracefs and `CONFIG_KPROBES` / `CONFIG_FTRACE` are off. Tracepoints and kprobes are not shipped.
-- No BPF JIT. The interpreter is what would run the program. It was not reached, because attach failed first.
-- IPv4 options and non-initial IPv4 fragments are ignored. IPv6 walks up to six Hop-by-Hop, Routing, Fragment, AH and Destination Options headers; non-initial fragments, ESP, jumbograms, unknown extension protocols and longer chains are ignored. The transport header is loaded only after the bounded walk.
-- BPF-to-BPF calls are not used. This kernel rejects them without init-namespace `CAP_BPF`.
-- Pid is best-effort from `/proc`. Short-lived sockets can disappear before the 500ms scan. The packet is still counted, with pid 0.
-- Ring buffer is 1 MiB. Overflows increment a per-CPU drop counter; userspace sums the CPU slots for `netscope_ringbuf_drops_total`.
-- Flow state expires after five minutes idle and is capped at 100,000 entries. When the cap is exceeded, the oldest flows are evicted.
-- Attaching to the root cgroup sees every process in that cgroup. That includes the agent.
+The recorded test environment built the eBPF object and successfully loaded both ingress and egress programs, but cgroup link attachment failed with `EPERM`. No live packets were counted in that environment. Userspace tests passed, including collector ingest of 200,000 events; the recorded 1,749,434 events/s is a userspace HashMap ingest measurement, not kernel-hook throughput.
+
+The CI workflow tests supported userspace crates on stable Rust and builds the eBPF object in a separate nightly job. Neither job claims to prove that a particular host permits live cgroup attachment.
 
 ## Docker
 
-`Dockerfile` builds the workspace and runs the userspace tests. It skips
-`observes_live_tcp` because `docker build` has nothing to attach to.
-
-A live run needs the host kernel and a cgroup you are allowed to attach to:
-
-```sh
+```bash
 docker build -t netscope .
 docker run --rm --privileged --pid=host --network=host netscope \
   cargo test --test live -- --nocapture
 ```
 
-Docker was not executed in the environment that produced this tree. The
-Dockerfile is the recipe; it is not a claim that the image was built here.
-
-## CI
-
-GitHub Actions checks the supported userspace crates with stable Rust:
-`netscope-common`, `netscope-collector`, `netscope-tui`, and
-`netscope-exporter`; it runs their Clippy checks and tests. A separate nightly
-job installs `rust-src` and the pinned `bpf-linker` release, then builds the
-eBPF object through the agent build script. Neither job claims to validate a
-live kernel cgroup attachment, which remains environment- and privilege-dependent.
+The Dockerfile is a build recipe; Docker execution was not demonstrated in the environment used to produce the current repository state.
 
 ## License
 
-MIT. The eBPF object is GPL because the kernel requires a GPL-compatible
-license section to call GPL helpers. That section is `GPL`. The Rust sources
-are MIT.
+Userspace Rust sources are MIT. The eBPF object declares GPL compatibility because the kernel requires a GPL-compatible license section for the GPL helpers it calls.
