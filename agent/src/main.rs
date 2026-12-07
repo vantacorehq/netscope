@@ -83,6 +83,19 @@ fn run(opt: Opt) -> Result<(), Fail> {
         return Err(Fail::Env("NETSCOPE_METRICS_TOKEN must contain at least 32 bytes".into()));
     }
     probe(&opt)?;
+
+    // Validate all fallible runtime configuration before attaching programs.
+    // Once attached, every early return must go through the explicit detach path.
+    let addr: SocketAddr = opt
+        .metrics
+        .parse()
+        .with_context(|| format!("metrics address {}", opt.metrics))
+        .map_err(Fail::Bug)?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|err| Fail::Bug(err.into()))?;
+
     let mut ebpf = load_ebpf()?;
     let events = ebpf
         .take_map("EVENTS")
@@ -140,15 +153,6 @@ fn run(opt: Opt) -> Result<(), Fail> {
         }
     });
 
-    let addr: SocketAddr = opt
-        .metrics
-        .parse()
-        .with_context(|| format!("metrics address {}", opt.metrics))
-        .map_err(Fail::Bug)?;
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| Fail::Bug(err.into()))?;
     let metrics_token = opt.metrics_token.map(Arc::<str>::from);
     let bound = match rt.block_on(serve_metrics(addr, Arc::clone(&table), Arc::clone(&stop), metrics_token)) {
         Ok(bound) => bound,
