@@ -65,7 +65,9 @@ fn observes_live_tcp() {
                     log.push_str(&line);
                 }
                 if status.code() == Some(2) {
-                    eprintln!("skipping live eBPF test, agent reported an environment limit:\n{log}");
+                    eprintln!(
+                        "skipping live eBPF test, agent reported an environment limit:\n{log}"
+                    );
                     return;
                 }
                 panic!("agent exited early ({status}) before metrics were up:\n{log}");
@@ -101,10 +103,7 @@ fn observes_live_tcp() {
         eprint!("{line}");
         log.push_str(&line);
     }
-    assert!(
-        status.code() == Some(0),
-        "agent exit {status}, log:\n{log}"
-    );
+    assert!(status.code() == Some(0), "agent exit {status}, log:\n{log}");
     assert!(
         body.contains("netscope_events_total") && !body.contains("netscope_events_total 0\n"),
         "no packets counted. payload={payload} body:\n{body}\nlog:\n{log}"
