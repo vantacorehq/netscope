@@ -95,7 +95,8 @@ fn run(opt: Opt) -> Result<(), Fail> {
         .parse()
         .with_context(|| format!("metrics address {}", opt.metrics))
         .map_err(Fail::Bug)?;
-    validate_metrics_bind(addr, opt.allow_insecure_metrics).map_err(Fail::Env)?;
+    validate_metrics_bind(addr, opt.allow_insecure_metrics, opt.metrics_token.is_some())
+        .map_err(Fail::Env)?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -237,11 +238,22 @@ fn probe(opt: &Opt) -> Result<(), Fail> {
     Ok(())
 }
 
-fn validate_metrics_bind(addr: SocketAddr, allow_insecure: bool) -> Result<(), String> {
-    if !addr.ip().is_loopback() && !allow_insecure {
-        return Err(format!(
-            "metrics listener {addr} uses plaintext HTTP on a non-loopback interface; bind to localhost, put a TLS reverse proxy in front, or explicitly opt in with --allow-insecure-metrics on a trusted network"
-        ));
+fn validate_metrics_bind(
+    addr: SocketAddr,
+    allow_insecure: bool,
+    has_token: bool,
+) -> Result<(), String> {
+    if !addr.ip().is_loopback() {
+        if !allow_insecure {
+            return Err(format!(
+                "metrics listener {addr} uses plaintext HTTP on a non-loopback interface; bind to localhost, put a TLS reverse proxy in front, or explicitly opt in with --allow-insecure-metrics on a trusted network"
+            ));
+        }
+        if !has_token {
+            return Err(format!(
+                "metrics listener {addr} requires NETSCOPE_METRICS_TOKEN when bound outside loopback"
+            ));
+        }
     }
     Ok(())
 }
@@ -612,9 +624,10 @@ mod metrics_http_tests {
     fn metrics_listener_requires_explicit_opt_in_for_non_loopback_http() {
         let loopback: SocketAddr = "127.0.0.1:9108".parse().unwrap();
         let public: SocketAddr = "0.0.0.0:9108".parse().unwrap();
-        assert!(validate_metrics_bind(loopback, false).is_ok());
-        assert!(validate_metrics_bind(public, false).is_err());
-        assert!(validate_metrics_bind(public, true).is_ok());
+        assert!(validate_metrics_bind(loopback, false, false).is_ok());
+        assert!(validate_metrics_bind(public, false, false).is_err());
+        assert!(validate_metrics_bind(public, true, false).is_err());
+        assert!(validate_metrics_bind(public, true, true).is_ok());
     }
 
     #[test]
