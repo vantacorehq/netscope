@@ -180,12 +180,15 @@ impl Table {
                 });
             if let Some(owner) = owner {
                 flow.pid = owner.pid;
-                if !owner.comm.is_empty() {
-                    flow.comm.clone_from(&owner.comm);
-                }
-                if !owner.container.is_empty() {
-                    flow.container.clone_from(&owner.container);
-                }
+                flow.comm.clone_from(&owner.comm);
+                flow.container.clone_from(&owner.container);
+            } else {
+                // Ownership is a live /proc observation, not a permanent
+                // property of a 5-minute flow. Clear stale attribution when
+                // the socket disappears or its inode is no longer visible.
+                flow.pid = 0;
+                flow.comm.clear();
+                flow.container.clear();
             }
         }
     }
@@ -552,6 +555,27 @@ mod tests {
         let snap = table.snapshot();
         assert_eq!(snap.flows[0].pid, 7);
         assert_eq!(snap.flows[0].comm, "app");
+    }
+
+    #[test]
+    fn enrichment_clears_stale_process_identity_when_socket_owner_disappears() {
+        let mut table = Table::default();
+        let event = v4_event(DIR_TX, [10, 0, 0, 2], 40000, [1, 2, 3, 4], 443, 100);
+        table.ingest(&event, 1);
+        let key = FlowKey::from_event(&event);
+        table.enrich(&[SocketOwner {
+            key,
+            pid: 4242,
+            comm: "old-worker".into(),
+            container: "abcdef012345".into(),
+        }]);
+        assert_eq!(table.snapshot().flows[0].pid, 4242);
+
+        table.enrich(&[]);
+        let flow = &table.snapshot().flows[0];
+        assert_eq!(flow.pid, 0);
+        assert!(flow.comm.is_empty());
+        assert!(flow.container.is_empty());
     }
 
     #[test]
