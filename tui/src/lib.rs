@@ -1,13 +1,13 @@
 //! Terminal view of a collector snapshot. Drawing is pure: tests use
 //! `ratatui`'s `TestBackend` and never open a tty.
 
-use netscope_collector::{Flow, Snapshot, format_addr, service_label};
+use netscope_collector::{format_addr, service_label, Flow, Snapshot};
 use netscope_common::proto_name;
-use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table};
+use ratatui::Frame;
 
 pub fn draw(frame: &mut Frame, snapshot: &Snapshot) {
     let area = frame.area();
@@ -21,7 +21,11 @@ pub fn draw(frame: &mut Frame, snapshot: &Snapshot) {
         .split(area);
 
     let title = Paragraph::new(Line::from("NETSCOPE  cgroup/skb  ·  real packets only"))
-        .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
+        .style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )
         .block(Block::default().borders(Borders::ALL));
     frame.render_widget(title, cols[0]);
 
@@ -101,7 +105,11 @@ pub fn draw(frame: &mut Frame, snapshot: &Snapshot) {
 fn stat(frame: &mut Frame, area: ratatui::layout::Rect, label: &str, value: &str) {
     let text = Paragraph::new(format!("{value}\n{label}")).style(Style::default().fg(Color::Green));
     frame.render_widget(
-        text.block(Block::default().borders(Borders::ALL).style(Style::default().fg(Color::DarkGray))),
+        text.block(
+            Block::default()
+                .borders(Borders::ALL)
+                .style(Style::default().fg(Color::DarkGray)),
+        ),
         area,
     );
 }
@@ -170,9 +178,9 @@ fn grouped(n: u64) -> String {
 mod tests {
     use super::*;
     use netscope_collector::Table;
-    use netscope_common::{DIR_TX, FAMILY_V4, NetEvent, PROTO_UDP};
-    use ratatui::Terminal;
+    use netscope_common::{NetEvent, DIR_TX, FAMILY_V4, PROTO_UDP};
     use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
 
     #[test]
     fn truncates_container_ids_on_utf8_character_boundaries() {
