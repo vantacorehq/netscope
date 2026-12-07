@@ -140,6 +140,17 @@ mod tests {
         event.family = FAMILY_V6;
         event.bytes = 0;
         assert!(!event.is_valid());
+
+        event.bytes = 64;
+        event.family = FAMILY_V4;
+        event._pad = 1;
+        assert!(!event.is_valid());
+        event._pad = 0;
+        event.saddr[15] = 1;
+        assert!(!event.is_valid());
+        event.saddr[15] = 0;
+        event.daddr[4] = 1;
+        assert!(!event.is_valid());
     }
 }
 
