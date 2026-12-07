@@ -614,10 +614,10 @@ mod metrics_http_tests {
     #[test]
     fn bearer_auth_requires_a_matching_token_and_accepts_case_insensitive_header_names() {
         let expected = "0123456789abcdef0123456789abcdef";
-        assert!(bearer_authorized("GET /metrics HTTP/1.1\\r\\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\\r\\n\\r\\n", expected));
-        assert!(bearer_authorized("GET /metrics HTTP/1.1\\r\\naUtHoRiZaTiOn: bearer 0123456789abcdef0123456789abcdef\\r\\n\\r\\n", expected));
-        assert!(!bearer_authorized("GET /metrics HTTP/1.1\\r\\n\\r\\n", expected));
-        assert!(!bearer_authorized("GET /metrics HTTP/1.1\\r\\nAuthorization: Bearer wrong\\r\\n\\r\\n", expected));
+        assert!(bearer_authorized("GET /metrics HTTP/1.1\r\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\r\n\r\n", expected));
+        assert!(bearer_authorized("GET /metrics HTTP/1.1\r\naUtHoRiZaTiOn: bearer 0123456789abcdef0123456789abcdef\r\n\r\n", expected));
+        assert!(!bearer_authorized("GET /metrics HTTP/1.1\r\n\r\n", expected));
+        assert!(!bearer_authorized("GET /metrics HTTP/1.1\r\nAuthorization: Bearer wrong\r\n\r\n", expected));
     }
 
     #[test]
@@ -721,18 +721,18 @@ mod metrics_http_tests {
         .await
         .unwrap();
 
-        let denied = request(addr, "GET /metrics HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n").await;
+        let denied = request(addr, "GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(denied.starts_with("HTTP/1.1 401 Unauthorized"));
 
         let allowed = request(
             addr,
-            &format!("GET /metrics HTTP/1.1\\r\\nHost: localhost\\r\\nAuthorization: Bearer {token}\\r\\n\\r\\n"),
+            &format!("GET /metrics HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n\r\n"),
         )
         .await;
         assert!(allowed.starts_with("HTTP/1.1 200 OK"));
         assert!(allowed.contains("netscope_events_total"));
 
-        let health = request(addr, "GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n").await;
+        let health = request(addr, "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(health.starts_with("HTTP/1.1 200 OK"));
         stop.store(true, Ordering::Release);
     }
