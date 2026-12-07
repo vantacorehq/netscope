@@ -66,9 +66,9 @@ Exit codes: 0 means attached, ran, and detached; 2 means required kernel support
 
 ## Metrics and access control
 
-The HTTP listener supports `GET`/`HEAD /metrics` and `GET /healthz`. Unknown paths return 404; unsupported methods return 405. Metrics bind to localhost by default. For non-loopback deployments, set `NETSCOPE_METRICS_TOKEN` to a high-entropy secret of at least 32 bytes; `/metrics` then requires `Authorization: Bearer <token>`. `/healthz` remains unauthenticated.
+The HTTP listener supports `GET`/`HEAD /metrics` and `GET /healthz`. Unknown paths return 404; unsupported methods return 405. Metrics bind to localhost by default. A non-loopback listener requires both the explicit `--allow-insecure-metrics` flag and `NETSCOPE_METRICS_TOKEN`, a high-entropy secret of at least 32 bytes; startup is rejected if either is missing. `/metrics` then requires `Authorization: Bearer <token>`. `/healthz` remains unauthenticated.
 
-Without a token, metrics are unauthenticated: keep the listener on loopback or protect it behind a trusted network boundary. Request reads are capped at 500 ms, response writes at 2 s, and concurrent connections at 64.
+The remote mode is still plaintext HTTP: the bearer token is not encrypted in transit. Prefer a TLS reverse proxy and keep NetScope bound to loopback. Request reads are capped at 500 ms, response writes at 2 s, and concurrent connections at 64.
 
 Exported counters include `netscope_events_total`, `netscope_ringbuf_drops_total`, and `netscope_flow_bytes_total`. Per-flow byte series include direction, protocol, local/remote addresses and ports, pid, command, and container id. Byte counts reflect IP packet length at the cgroup/skb hook, including the IP header.
 
