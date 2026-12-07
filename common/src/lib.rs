@@ -39,6 +39,14 @@ pub struct NetEvent {
 }
 
 impl NetEvent {
+    /// Validate the ABI fields before a userspace consumer trusts the record.
+    pub const fn is_valid(&self) -> bool {
+        let valid_direction = self.dir == DIR_RX || self.dir == DIR_TX;
+        let valid_protocol = self.proto == PROTO_TCP || self.proto == PROTO_UDP;
+        let valid_family = self.family == FAMILY_V4 || self.family == FAMILY_V6;
+        valid_direction && valid_protocol && valid_family && self.bytes > 0
+    }
+
     pub const fn zero() -> Self {
         Self {
             saddr: [0; 16],
