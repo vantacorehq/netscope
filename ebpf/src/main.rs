@@ -23,9 +23,7 @@ use aya_ebpf::{
     maps::{PerCpuArray, RingBuf},
     programs::SkBuffContext,
 };
-use netscope_common::{
-    DIR_RX, DIR_TX, FAMILY_V4, FAMILY_V6, NetEvent, PROTO_TCP, PROTO_UDP,
-};
+use netscope_common::{NetEvent, DIR_RX, DIR_TX, FAMILY_V4, FAMILY_V6, PROTO_TCP, PROTO_UDP};
 
 #[map]
 static EVENTS: RingBuf = RingBuf::with_byte_size(1 << 20, 0);
@@ -218,8 +216,7 @@ fn parse_v6(ctx: &SkBuffContext, dir: u8) -> Option<NetEvent> {
     if remaining < transport_len {
         return None;
     }
-    let _last_transport_byte: u8 =
-        ctx.load(transport_offset + transport_len - 1).ok()?;
+    let _last_transport_byte: u8 = ctx.load(transport_offset + transport_len - 1).ok()?;
     if next == PROTO_TCP {
         let tcp_offset_byte: u8 = ctx.load(transport_offset + 12).ok()?;
         let tcp_header_len = usize::from(tcp_offset_byte >> 4) * 4;
