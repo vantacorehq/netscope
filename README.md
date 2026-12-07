@@ -37,7 +37,7 @@ The eBPF program records addresses, ports, protocol, direction, and IP length. `
 | `tui` | Ratatui terminal rendering |
 | `agent` | Loads and attaches programs, reads events, serves metrics, draws UI |
 
-The collector indexes exact socket tuples and listener fallbacks by protocol, address family, and local port. Established-socket matches take priority over local-address and wildcard listeners.
+The collector indexes exact socket tuples and listener fallbacks by protocol, address family, and local port. Established-socket matches take priority over local-address and wildcard listeners. Socket tables are read once per distinct process network namespace and cached by namespace inode, so process attribution also works for containers using separate network namespaces; processes whose namespace or procfs entries are inaccessible remain unattributed rather than being assigned a guessed owner.
 
 ## Build
 
