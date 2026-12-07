@@ -435,6 +435,16 @@ mod tests {
     }
 
     #[test]
+    fn malformed_event_counter_saturates() {
+        let mut table = Table::default();
+        table.record_invalid_event();
+        assert_eq!(table.snapshot().invalid_events, 1);
+        table.invalid_events = u64::MAX;
+        table.record_invalid_event();
+        assert_eq!(table.snapshot().invalid_events, u64::MAX);
+    }
+
+    #[test]
     fn tx_and_rx_share_one_flow() {
         let mut table = Table::default();
         table.ingest(
