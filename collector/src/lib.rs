@@ -63,6 +63,10 @@ impl Table {
         }
     }
     pub fn ingest(&mut self, event: &NetEvent, now_ms: u64) {
+        if !event.is_valid() {
+            self.record_invalid_event();
+            return;
+        }
         self.events = self.events.saturating_add(1);
         let key = FlowKey::from_event(event);
         let flow = self.flows.entry(key).or_insert_with(|| Flow {
@@ -435,6 +439,16 @@ mod tests {
         ev.dir = dir;
         ev.family = FAMILY_V4;
         ev
+    }
+
+    #[test]
+    fn public_ingest_rejects_invalid_abi_records_without_creating_flows() {
+        let mut table = Table::default();
+        table.ingest(&NetEvent::zero(), 1);
+        let snapshot = table.snapshot();
+        assert_eq!(snapshot.events, 0);
+        assert_eq!(snapshot.invalid_events, 1);
+        assert!(snapshot.flows.is_empty());
     }
 
     #[test]
