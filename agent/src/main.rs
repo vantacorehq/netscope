@@ -50,6 +50,10 @@ struct Opt {
     /// Optional bearer token required for GET/HEAD /metrics. Health checks remain public.
     #[arg(long, env = "NETSCOPE_METRICS_TOKEN")]
     metrics_token: Option<String>,
+    /// Explicitly allow plaintext HTTP metrics on non-loopback interfaces.
+    /// Prefer a TLS reverse proxy for remote scraping.
+    #[arg(long)]
+    allow_insecure_metrics: bool,
     /// Serve metrics only. Do not open a terminal UI.
     #[arg(long)]
     headless: bool,
@@ -91,6 +95,7 @@ fn run(opt: Opt) -> Result<(), Fail> {
         .parse()
         .with_context(|| format!("metrics address {}", opt.metrics))
         .map_err(Fail::Bug)?;
+    validate_metrics_bind(addr, opt.allow_insecure_metrics).map_err(Fail::Env)?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -229,6 +234,15 @@ fn probe(opt: &Opt) -> Result<(), Fail> {
         opt.cgroup.display()
     );
     validate_cgroup_v2(&opt.cgroup).map_err(Fail::Env)?;
+    Ok(())
+}
+
+fn validate_metrics_bind(addr: SocketAddr, allow_insecure: bool) -> Result<(), String> {
+    if !addr.ip().is_loopback() && !allow_insecure {
+        return Err(format!(
+            "metrics listener {addr} uses plaintext HTTP on a non-loopback interface; bind to localhost, put a TLS reverse proxy in front, or explicitly opt in with --allow-insecure-metrics on a trusted network"
+        ));
+    }
     Ok(())
 }
 
@@ -592,6 +606,15 @@ mod metrics_http_tests {
         assert!(bearer_authorized("GET /metrics HTTP/1.1\\r\\naUtHoRiZaTiOn: bearer 0123456789abcdef0123456789abcdef\\r\\n\\r\\n", expected));
         assert!(!bearer_authorized("GET /metrics HTTP/1.1\\r\\n\\r\\n", expected));
         assert!(!bearer_authorized("GET /metrics HTTP/1.1\\r\\nAuthorization: Bearer wrong\\r\\n\\r\\n", expected));
+    }
+
+    #[test]
+    fn metrics_listener_requires_explicit_opt_in_for_non_loopback_http() {
+        let loopback: SocketAddr = "127.0.0.1:9108".parse().unwrap();
+        let public: SocketAddr = "0.0.0.0:9108".parse().unwrap();
+        assert!(validate_metrics_bind(loopback, false).is_ok());
+        assert!(validate_metrics_bind(public, false).is_err());
+        assert!(validate_metrics_bind(public, true).is_ok());
     }
 
     #[test]
