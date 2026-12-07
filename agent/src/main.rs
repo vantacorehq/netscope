@@ -47,6 +47,9 @@ struct Opt {
     /// Prometheus listen address. Defaults to localhost.
     #[arg(long, default_value = "127.0.0.1:9108")]
     metrics: String,
+    /// Optional bearer token required for GET/HEAD /metrics. Health checks remain public.
+    #[arg(long, env = "NETSCOPE_METRICS_TOKEN")]
+    metrics_token: Option<String>,
     /// Serve metrics only. Do not open a terminal UI.
     #[arg(long)]
     headless: bool,
@@ -138,7 +141,8 @@ fn run(opt: Opt) -> Result<(), Fail> {
         .enable_all()
         .build()
         .map_err(|err| Fail::Bug(err.into()))?;
-    let bound = match rt.block_on(serve_metrics(addr, Arc::clone(&table), Arc::clone(&stop))) {
+    let metrics_token = opt.metrics_token.map(Arc::<str>::from);
+    let bound = match rt.block_on(serve_metrics(addr, Arc::clone(&table), Arc::clone(&stop), metrics_token)) {
         Ok(bound) => bound,
         Err(error) => {
             // The ring-buffer reader is already running. A bind failure must
@@ -339,10 +343,35 @@ fn classify(err: anyhow::Error) -> Fail {
     }
 }
 
+
+fn bearer_authorized(request: &str, expected: &str) -> bool {
+    let supplied = request.lines().skip(1).find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        if name.eq_ignore_ascii_case("authorization") {
+            value.trim().strip_prefix("Bearer ")
+        } else {
+            None
+        }
+    });
+    let Some(supplied) = supplied else {
+        return false;
+    };
+    // Compare all bytes and fold the length difference into the result.
+    // This avoids an early-exit prefix comparison for secret material.
+    let left = supplied.as_bytes();
+    let right = expected.as_bytes();
+    let mut difference = left.len() ^ right.len();
+    for index in 0..left.len().max(right.len()) {
+        difference |= usize::from(*left.get(index).unwrap_or(&0) ^ *right.get(index).unwrap_or(&0));
+    }
+    difference == 0
+}
+
 async fn serve_metrics(
     addr: SocketAddr,
     table: Arc<Mutex<Table>>,
     stop: Arc<AtomicBool>,
+    token: Option<Arc<str>>,
 ) -> Result<SocketAddr, Fail> {
     let listener = TcpListener::bind(addr).await.map_err(|err| {
         if err.kind() == std::io::ErrorKind::PermissionDenied {
@@ -377,6 +406,7 @@ async fn serve_metrics(
                 continue;
             };
             let table = Arc::clone(&table);
+            let token = token.clone();
             tokio::spawn(async move {
                 let _permit = permit;
                 let mut buf = [0u8; 1024];
@@ -404,13 +434,16 @@ async fn serve_metrics(
                     return;
                 }
 
-                let request_line = String::from_utf8_lossy(&buf[..used]);
-                let mut parts = request_line.lines().next().unwrap_or("").split_ascii_whitespace();
+                let request_text = String::from_utf8_lossy(&buf[..used]);
+                let mut parts = request_text.lines().next().unwrap_or("").split_ascii_whitespace();
                 let method = parts.next().unwrap_or("");
                 let target = parts.next().unwrap_or("");
                 let version = parts.next().unwrap_or("");
+                let authorized = token.as_deref().is_none_or(|expected| bearer_authorized(&request_text, expected));
                 let (status, body, content_length) = if version != "HTTP/1.0" && version != "HTTP/1.1" {
                     ("400 Bad Request", "bad request\n".to_string(), 12usize)
+                } else if target == "/metrics" && !authorized {
+                    ("401 Unauthorized", "unauthorized\n".to_string(), 13usize)
                 } else if target == "/metrics" && (method == "GET" || method == "HEAD") {
                     let metrics = {
                         let snap = table.lock().expect("table").snapshot();
@@ -562,7 +595,7 @@ mod metrics_http_tests {
     async fn metrics_listener_serves_health_metrics_and_method_errors() {
         let table = Arc::new(Mutex::new(Table::default()));
         let stop = Arc::new(AtomicBool::new(false));
-        let addr = serve_metrics("127.0.0.1:0".parse().unwrap(), table, Arc::clone(&stop))
+        let addr = serve_metrics("127.0.0.1:0".parse().unwrap(), table, Arc::clone(&stop), None)
             .await
             .unwrap();
 
@@ -620,7 +653,7 @@ mod metrics_http_tests {
     async fn metrics_remain_responsive_while_blocking_ui_worker_runs() {
         let table = Arc::new(Mutex::new(Table::default()));
         let stop = Arc::new(AtomicBool::new(false));
-        let addr = serve_metrics("127.0.0.1:0".parse().unwrap(), table, Arc::clone(&stop))
+        let addr = serve_metrics("127.0.0.1:0".parse().unwrap(), table, Arc::clone(&stop), None)
             .await
             .unwrap();
 
