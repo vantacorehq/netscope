@@ -1,6 +1,6 @@
 //! Prometheus text exposition. No client library: the format is the contract.
 
-use netscope_collector::{Flow, Snapshot, format_addr};
+use netscope_collector::{format_addr, Flow, Snapshot};
 use netscope_common::proto_name;
 
 pub fn render(snapshot: &Snapshot) -> String {
@@ -83,7 +83,7 @@ fn esc(value: &str) -> String {
 mod tests {
     use super::*;
     use netscope_collector::Table;
-    use netscope_common::{DIR_TX, FAMILY_V4, NetEvent, PROTO_TCP};
+    use netscope_common::{NetEvent, DIR_TX, FAMILY_V4, PROTO_TCP};
 
     #[test]
     fn escapes_prometheus_label_newlines_without_merging_lines() {
