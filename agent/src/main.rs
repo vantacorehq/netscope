@@ -79,6 +79,9 @@ fn main() -> ExitCode {
 }
 
 fn run(opt: Opt) -> Result<(), Fail> {
+    if opt.metrics_token.as_ref().is_some_and(|token| token.len() < 32) {
+        return Err(Fail::Env("NETSCOPE_METRICS_TOKEN must contain at least 32 bytes".into()));
+    }
     probe(&opt)?;
     let mut ebpf = load_ebpf()?;
     let events = ebpf
@@ -348,7 +351,8 @@ fn bearer_authorized(request: &str, expected: &str) -> bool {
     let supplied = request.lines().skip(1).find_map(|line| {
         let (name, value) = line.split_once(':')?;
         if name.eq_ignore_ascii_case("authorization") {
-            value.trim().strip_prefix("Bearer ")
+            let (scheme, credentials) = value.trim().split_once(' ')?;
+        if scheme.eq_ignore_ascii_case("Bearer") { Some(credentials.trim()) } else { None }
         } else {
             None
         }
@@ -570,6 +574,15 @@ mod metrics_http_tests {
             .expect("HTTP response timed out")
             .unwrap();
         String::from_utf8(response).unwrap()
+    }
+
+    #[test]
+    fn bearer_auth_requires_a_matching_token_and_accepts_case_insensitive_header_names() {
+        let expected = "0123456789abcdef0123456789abcdef";
+        assert!(bearer_authorized("GET /metrics HTTP/1.1\\r\\nAuthorization: Bearer 0123456789abcdef0123456789abcdef\\r\\n\\r\\n", expected));
+        assert!(bearer_authorized("GET /metrics HTTP/1.1\\r\\naUtHoRiZaTiOn: bearer 0123456789abcdef0123456789abcdef\\r\\n\\r\\n", expected));
+        assert!(!bearer_authorized("GET /metrics HTTP/1.1\\r\\n\\r\\n", expected));
+        assert!(!bearer_authorized("GET /metrics HTTP/1.1\\r\\nAuthorization: Bearer wrong\\r\\n\\r\\n", expected));
     }
 
     #[test]
