@@ -26,6 +26,8 @@ jobs:
         run: cargo clippy -p netscope-common -p netscope-collector -p netscope-tui -p netscope-exporter -- -D warnings
       - name: Test userspace crates
         run: cargo test -p netscope-common -p netscope-collector -p netscope-tui -p netscope-exporter
+      - name: Test optimized userspace crates
+        run: cargo test --release -p netscope-common -p netscope-collector -p netscope-tui -p netscope-exporter
   ebpf:
     runs-on: ubuntu-latest
     timeout-minutes: 25
