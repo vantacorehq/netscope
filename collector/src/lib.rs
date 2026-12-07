@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
+use std::os::unix::fs::MetadataExt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use netscope_common::{DIR_TX, FAMILY_V4, FlowKey, NetEvent, proto_name};
@@ -235,21 +236,30 @@ pub fn now_ms() -> u64 {
 
 /// Read `/proc/net/tcp`, `/proc/net/udp` and the v6 files, then join them to
 /// `/proc/<pid>/fd` socket inodes and `/proc/<pid>/cgroup`.
-pub fn read_socket_owners(proc_root: &Path) -> Vec<SocketOwner> {
-    let mut inodes: HashMap<u64, FlowKey> = HashMap::new();
+fn read_socket_table(net_root: &Path) -> HashMap<u64, FlowKey> {
+    let mut inodes = HashMap::new();
     for (name, proto, family) in [
         ("tcp", netscope_common::PROTO_TCP, FAMILY_V4),
         ("udp", netscope_common::PROTO_UDP, FAMILY_V4),
         ("tcp6", netscope_common::PROTO_TCP, netscope_common::FAMILY_V6),
         ("udp6", netscope_common::PROTO_UDP, netscope_common::FAMILY_V6),
     ] {
-        let path = proc_root.join("net").join(name);
+        let path = net_root.join(name);
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
         inodes.extend(parse_proc_net(&text, proto, family));
     }
+    inodes
+}
 
+/// Read socket tables from each distinct network namespace before joining
+/// socket inodes to process file descriptors. The global proc/net path is
+/// only an alias for the caller's network namespace; using it globally
+/// silently loses attribution for containers in separate namespaces.
+pub fn read_socket_owners(proc_root: &Path) -> Vec<SocketOwner> {
+    let fallback_inodes = read_socket_table(&proc_root.join("net"));
+    let mut namespace_inodes: HashMap<u64, HashMap<u64, FlowKey>> = HashMap::new();
     let mut owners = Vec::new();
     let Ok(entries) = fs::read_dir(proc_root) else {
         return owners;
@@ -258,7 +268,16 @@ pub fn read_socket_owners(proc_root: &Path) -> Vec<SocketOwner> {
         let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
             continue;
         };
-        let fd_dir = entry.path().join("fd");
+        let process_path = entry.path();
+        // Cache by network-namespace inode so containers with many processes
+        // only require one read of each namespace's socket tables.
+        let inodes = match fs::metadata(process_path.join("ns/net")) {
+            Ok(namespace) => namespace_inodes
+                .entry(namespace.ino())
+                .or_insert_with(|| read_socket_table(&process_path.join("net"))),
+            Err(_) => &fallback_inodes,
+        };
+        let fd_dir = process_path.join("fd");
         let Ok(fds) = fs::read_dir(&fd_dir) else {
             continue;
         };
