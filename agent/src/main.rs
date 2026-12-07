@@ -13,23 +13,23 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use anyhow::{anyhow, Context};
 use aya::maps::{PerCpuArray, RingBuf};
 use aya::programs::cgroup_skb::CgroupSkbLinkId;
 use aya::programs::{CgroupAttachMode, CgroupSkb, CgroupSkbAttachType};
-use aya::{Ebpf, include_bytes_aligned};
-use anyhow::{Context, anyhow};
+use aya::{include_bytes_aligned, Ebpf};
 use clap::Parser;
-use crossterm::ExecutableCommand;
 use crossterm::event::{self, Event, KeyCode, KeyModifiers};
 use crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
-use netscope_collector::{Table, now_ms, read_socket_owners};
+use crossterm::ExecutableCommand;
+use netscope_collector::{now_ms, read_socket_owners, Table};
 use netscope_common::NetEvent;
 use netscope_exporter::render;
 use netscope_tui::draw;
-use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
+use ratatui::Terminal;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
@@ -83,8 +83,14 @@ fn main() -> ExitCode {
 }
 
 fn run(opt: Opt) -> Result<(), Fail> {
-    if opt.metrics_token.as_ref().is_some_and(|token| token.len() < 32) {
-        return Err(Fail::Env("NETSCOPE_METRICS_TOKEN must contain at least 32 bytes".into()));
+    if opt
+        .metrics_token
+        .as_ref()
+        .is_some_and(|token| token.len() < 32)
+    {
+        return Err(Fail::Env(
+            "NETSCOPE_METRICS_TOKEN must contain at least 32 bytes".into(),
+        ));
     }
     probe(&opt)?;
 
@@ -95,8 +101,12 @@ fn run(opt: Opt) -> Result<(), Fail> {
         .parse()
         .with_context(|| format!("metrics address {}", opt.metrics))
         .map_err(Fail::Bug)?;
-    validate_metrics_bind(addr, opt.allow_insecure_metrics, opt.metrics_token.is_some())
-        .map_err(Fail::Env)?;
+    validate_metrics_bind(
+        addr,
+        opt.allow_insecure_metrics,
+        opt.metrics_token.is_some(),
+    )
+    .map_err(Fail::Env)?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -145,10 +155,7 @@ fn run(opt: Opt) -> Result<(), Fail> {
             }
             let mut table = reader_table.lock().expect("table");
             if let Ok(values) = drops.get(&0, 0) {
-                let total = values
-                    .iter()
-                    .copied()
-                    .fold(0u64, u64::saturating_add);
+                let total = values.iter().copied().fold(0u64, u64::saturating_add);
                 table.set_drops(total);
             }
             table.prune(now_ms());
@@ -160,7 +167,12 @@ fn run(opt: Opt) -> Result<(), Fail> {
     });
 
     let metrics_token = opt.metrics_token.map(Arc::<str>::from);
-    let bound = match rt.block_on(serve_metrics(addr, Arc::clone(&table), Arc::clone(&stop), metrics_token)) {
+    let bound = match rt.block_on(serve_metrics(
+        addr,
+        Arc::clone(&table),
+        Arc::clone(&stop),
+        metrics_token,
+    )) {
         Ok(bound) => bound,
         Err(error) => {
             // The ring-buffer reader is already running. A bind failure must
@@ -197,7 +209,9 @@ fn run(opt: Opt) -> Result<(), Fail> {
         rt.block_on(wait_headless(opt.duration_ms));
         Ok(())
     } else {
-        let deadline = opt.duration_ms.map(|ms| Instant::now() + Duration::from_millis(ms));
+        let deadline = opt
+            .duration_ms
+            .map(|ms| Instant::now() + Duration::from_millis(ms));
         let ui_table = Arc::clone(&table);
         let ui_stop = Arc::clone(&stop);
         // Keep Tokio's network and enrichment tasks running while the
@@ -216,14 +230,16 @@ fn run(opt: Opt) -> Result<(), Fail> {
     let snap = table.lock().expect("table").snapshot();
     eprintln!(
         "netscope: stopped events={} drops={} flows={} bytes={}",
-        snap.events, snap.drops, snap.flows.len(), snap.bytes
+        snap.events,
+        snap.drops,
+        snap.flows.len(),
+        snap.bytes
     );
     ui
 }
 
 fn probe(opt: &Opt) -> Result<(), Fail> {
-    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
-        .unwrap_or_default();
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     let kernel = kernel.trim();
     let btf = Path::new("/sys/kernel/btf/vmlinux").exists();
     let jit = std::fs::read_to_string("/proc/sys/net/core/bpf_jit_enable").ok();
@@ -313,7 +329,11 @@ fn attach(ebpf: &mut Ebpf, cgroup: &Path) -> Result<Links, Fail> {
             .map_err(|err: aya::programs::ProgramError| classify(err.into()))?;
         ingress.load().map_err(|err| classify(err.into()))?;
         ingress
-            .attach(&file, CgroupSkbAttachType::Ingress, CgroupAttachMode::Single)
+            .attach(
+                &file,
+                CgroupSkbAttachType::Ingress,
+                CgroupAttachMode::Single,
+            )
             .map_err(|err| classify(err.into()))?
     };
     let egress_result = (|| {
@@ -381,13 +401,16 @@ fn classify(err: anyhow::Error) -> Fail {
     }
 }
 
-
 fn bearer_authorized(request: &str, expected: &str) -> bool {
     let supplied = request.lines().skip(1).find_map(|line| {
         let (name, value) = line.split_once(':')?;
         if name.eq_ignore_ascii_case("authorization") {
             let (scheme, credentials) = value.trim().split_once(' ')?;
-        if scheme.eq_ignore_ascii_case("Bearer") { Some(credentials.trim()) } else { None }
+            if scheme.eq_ignore_ascii_case("Bearer") {
+                Some(credentials.trim())
+            } else {
+                None
+            }
         } else {
             None
         }
@@ -465,7 +488,8 @@ async fn serve_metrics(
                         }
                     }
                     Ok::<usize, std::io::Error>(used)
-                }).await;
+                })
+                .await;
                 let Ok(Ok(used)) = read_result else {
                     return;
                 };
@@ -474,30 +498,45 @@ async fn serve_metrics(
                 }
 
                 let request_text = String::from_utf8_lossy(&buf[..used]);
-                let mut parts = request_text.lines().next().unwrap_or("").split_ascii_whitespace();
+                let mut parts = request_text
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_ascii_whitespace();
                 let method = parts.next().unwrap_or("");
                 let target = parts.next().unwrap_or("");
                 let version = parts.next().unwrap_or("");
-                let authorized = token.as_deref().is_none_or(|expected| bearer_authorized(&request_text, expected));
-                let (status, body, content_length) = if version != "HTTP/1.0" && version != "HTTP/1.1" {
-                    ("400 Bad Request", "bad request\n".to_string(), 12usize)
-                } else if target == "/metrics" && !authorized {
-                    ("401 Unauthorized", "unauthorized\n".to_string(), 13usize)
-                } else if target == "/metrics" && (method == "GET" || method == "HEAD") {
-                    let metrics = {
-                        let snap = table.lock().expect("table").snapshot();
-                        render(&snap)
+                let authorized = token
+                    .as_deref()
+                    .is_none_or(|expected| bearer_authorized(&request_text, expected));
+                let (status, body, content_length) =
+                    if version != "HTTP/1.0" && version != "HTTP/1.1" {
+                        ("400 Bad Request", "bad request\n".to_string(), 12usize)
+                    } else if target == "/metrics" && !authorized {
+                        ("401 Unauthorized", "unauthorized\n".to_string(), 13usize)
+                    } else if target == "/metrics" && (method == "GET" || method == "HEAD") {
+                        let metrics = {
+                            let snap = table.lock().expect("table").snapshot();
+                            render(&snap)
+                        };
+                        let length = metrics.len();
+                        let body = if method == "HEAD" {
+                            String::new()
+                        } else {
+                            metrics
+                        };
+                        ("200 OK", body, length)
+                    } else if target == "/healthz" && method == "GET" {
+                        ("200 OK", "ok\n".to_string(), 3usize)
+                    } else if target == "/metrics" || target == "/healthz" {
+                        (
+                            "405 Method Not Allowed",
+                            "method not allowed\n".to_string(),
+                            19usize,
+                        )
+                    } else {
+                        ("404 Not Found", "not found\n".to_string(), 10usize)
                     };
-                    let length = metrics.len();
-                    let body = if method == "HEAD" { String::new() } else { metrics };
-                    ("200 OK", body, length)
-                } else if target == "/healthz" && method == "GET" {
-                    ("200 OK", "ok\n".to_string(), 3usize)
-                } else if target == "/metrics" || target == "/healthz" {
-                    ("405 Method Not Allowed", "method not allowed\n".to_string(), 19usize)
-                } else {
-                    ("404 Not Found", "not found\n".to_string(), 10usize)
-                };
                 let header = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {content_length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
                 );
@@ -531,11 +570,7 @@ async fn wait_headless(duration_ms: Option<u64>) {
     }
 }
 
-fn run_tui(
-    table: &Mutex<Table>,
-    stop: &AtomicBool,
-    deadline: Option<Instant>,
-) -> Result<(), Fail> {
+fn run_tui(table: &Mutex<Table>, stop: &AtomicBool, deadline: Option<Instant>) -> Result<(), Fail> {
     if !std::io::stdout().is_terminal() {
         return Err(Fail::Env(
             "stdout is not a terminal; pass --headless".into(),
@@ -593,7 +628,6 @@ fn run_tui(
     let _ = terminal.show_cursor();
     result
 }
-
 
 #[cfg(test)]
 mod metrics_http_tests {
@@ -653,31 +687,24 @@ mod metrics_http_tests {
     async fn metrics_listener_serves_health_metrics_and_method_errors() {
         let table = Arc::new(Mutex::new(Table::default()));
         let stop = Arc::new(AtomicBool::new(false));
-        let addr = serve_metrics("127.0.0.1:0".parse().unwrap(), table, Arc::clone(&stop), None)
-            .await
-            .unwrap();
-
-        let health = request(
-            addr,
-            "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        let addr = serve_metrics(
+            "127.0.0.1:0".parse().unwrap(),
+            table,
+            Arc::clone(&stop),
+            None,
         )
-        .await;
+        .await
+        .unwrap();
+
+        let health = request(addr, "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(health.starts_with("HTTP/1.1 200 OK"));
         assert!(health.ends_with("ok\n"));
 
-        let metrics = request(
-            addr,
-            "GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n",
-        )
-        .await;
+        let metrics = request(addr, "GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(metrics.starts_with("HTTP/1.1 200 OK"));
         assert!(metrics.contains("netscope_events_total"));
 
-        let head = request(
-            addr,
-            "HEAD /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n",
-        )
-        .await;
+        let head = request(addr, "HEAD /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(head.starts_with("HTTP/1.1 200 OK"));
         assert!(!head.contains("netscope_events_total"));
         let get_length = metrics
@@ -690,18 +717,10 @@ mod metrics_http_tests {
             .unwrap();
         assert_eq!(get_length, head_length);
 
-        let missing = request(
-            addr,
-            "GET /missing HTTP/1.1\r\nHost: localhost\r\n\r\n",
-        )
-        .await;
+        let missing = request(addr, "GET /missing HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(missing.starts_with("HTTP/1.1 404 Not Found"));
 
-        let wrong_method = request(
-            addr,
-            "POST /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n",
-        )
-        .await;
+        let wrong_method = request(addr, "POST /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(wrong_method.starts_with("HTTP/1.1 405 Method Not Allowed"));
 
         stop.store(true, Ordering::Relaxed);
@@ -741,18 +760,19 @@ mod metrics_http_tests {
     async fn metrics_remain_responsive_while_blocking_ui_worker_runs() {
         let table = Arc::new(Mutex::new(Table::default()));
         let stop = Arc::new(AtomicBool::new(false));
-        let addr = serve_metrics("127.0.0.1:0".parse().unwrap(), table, Arc::clone(&stop), None)
-            .await
-            .unwrap();
+        let addr = serve_metrics(
+            "127.0.0.1:0".parse().unwrap(),
+            table,
+            Arc::clone(&stop),
+            None,
+        )
+        .await
+        .unwrap();
 
         let ui_worker = tokio::task::spawn_blocking(|| {
             thread::sleep(Duration::from_millis(100));
         });
-        let response = request(
-            addr,
-            "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n",
-        )
-        .await;
+        let response = request(addr, "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(response.starts_with("HTTP/1.1 200 OK"));
         assert!(response.ends_with("ok\n"));
         ui_worker.await.unwrap();
