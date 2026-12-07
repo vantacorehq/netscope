@@ -793,14 +793,14 @@ mod tests {
 
         let row = |port: &str, inode: u64| {
             format!(
-                "  sl local_address remote_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n   0: 0100007F:{port} 0200007F:0050 01 00000000:00000000 00:00000000 00000000 0 0 {inode} 1\\n"
+                "  sl local_address remote_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n   0: 0100007F:{port} 0200007F:0050 01 00000000:00000000 00:00000000 00000000 0 0 {inode} 1\n"
             )
         };
         fs::write(root.join("net/tcp"), row("0457", 101)).unwrap();
         fs::write(process.join("net/tcp"), row("08AE", 202)).unwrap();
         fs::write(process.join("ns/net"), "namespace marker").unwrap();
-        fs::write(process.join("comm"), "container-worker\\n").unwrap();
-        fs::write(process.join("cgroup"), "0::/kubepods/container\\n").unwrap();
+        fs::write(process.join("comm"), "container-worker\n").unwrap();
+        fs::write(process.join("cgroup"), "0::/kubepods/container\n").unwrap();
         symlink("socket:[202]", process.join("fd/3")).unwrap();
 
         let owners = read_socket_owners(&root);
