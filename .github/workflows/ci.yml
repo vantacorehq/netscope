@@ -16,6 +16,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Check workspace formatting
+        run: cargo fmt --all -- --check
       # The eBPF crate requires nightly, BPF target and bpf-linker.
       # This job explicitly validates the supported userspace subset.
       - name: Check userspace crates
