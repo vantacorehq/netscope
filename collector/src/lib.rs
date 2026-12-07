@@ -777,6 +777,42 @@ mod tests {
     }
 
     #[test]
+    fn socket_ownership_uses_the_process_network_namespace() {
+        use std::os::unix::fs::symlink;
+
+        let root = std::env::temp_dir().join(format!(
+            "netscope-proc-netns-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let process = root.join("123");
+        fs::create_dir_all(root.join("net")).unwrap();
+        fs::create_dir_all(process.join("net")).unwrap();
+        fs::create_dir_all(process.join("ns")).unwrap();
+        fs::create_dir_all(process.join("fd")).unwrap();
+
+        let row = |port: &str, inode: u64| {
+            format!(
+                "  sl local_address remote_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n   0: 0100007F:{port} 0200007F:0050 01 00000000:00000000 00:00000000 00000000 0 0 {inode} 1\\n"
+            )
+        };
+        fs::write(root.join("net/tcp"), row("0457", 101)).unwrap();
+        fs::write(process.join("net/tcp"), row("08AE", 202)).unwrap();
+        fs::write(process.join("ns/net"), "namespace marker").unwrap();
+        fs::write(process.join("comm"), "container-worker\\n").unwrap();
+        fs::write(process.join("cgroup"), "0::/kubepods/container\\n").unwrap();
+        symlink("socket:[202]", process.join("fd/3")).unwrap();
+
+        let owners = read_socket_owners(&root);
+        assert_eq!(owners.len(), 1);
+        assert_eq!(owners[0].pid, 123);
+        assert_eq!(owners[0].key.lport, 2222);
+        assert_eq!(owners[0].comm, "container-worker");
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn live_proc_net_parses() {
         let map = parse_proc_net(
             &fs::read_to_string("/proc/net/tcp").unwrap(),
