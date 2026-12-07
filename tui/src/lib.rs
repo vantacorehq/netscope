@@ -37,7 +37,7 @@ pub fn draw(frame: &mut Frame, snapshot: &Snapshot) {
     let active = snapshot
         .flows
         .iter()
-        .filter(|flow| flow.tx.saturating_add(flow.rx) > 0)
+        .filter(|flow| has_bytes(flow.tx, flow.rx))
         .count();
     let pids = distinct_pids(snapshot);
     stat(frame, stats[0], "FLOWS", &snapshot.flows.len().to_string());
@@ -134,6 +134,10 @@ fn flow_row(flow: &Flow) -> Row<'_> {
     ])
 }
 
+fn has_bytes(tx: u64, rx: u64) -> bool {
+    tx.saturating_add(rx) > 0
+}
+
 fn truncate_chars(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
@@ -179,24 +183,9 @@ mod tests {
 
     #[test]
     fn active_flow_count_does_not_overflow() {
-        let mut table = Table::default();
-        let mut event = NetEvent::zero();
-        event.saddr[..4].copy_from_slice(&[10, 0, 0, 1]);
-        event.daddr[..4].copy_from_slice(&[10, 0, 0, 2]);
-        event.sport = 1000;
-        event.dport = 80;
-        event.bytes = u32::MAX;
-        event.proto = PROTO_UDP;
-        event.dir = DIR_TX;
-        event.family = FAMILY_V4;
-        table.ingest(&event, 1);
-        let key = FlowKey::from_event(&event);
-        let flow = table.flows.get_mut(&key).unwrap();
-        flow.tx = u64::MAX;
-        flow.rx = u64::MAX;
-        let snapshot = table.snapshot();
-        assert_eq!(snapshot.flows.len(), 1);
-        assert!(snapshot.flows[0].tx.saturating_add(snapshot.flows[0].rx) > 0);
+        assert!(has_bytes(u64::MAX, u64::MAX));
+        assert!(has_bytes(1, 0));
+        assert!(!has_bytes(0, 0));
     }
 
     #[test]
