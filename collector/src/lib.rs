@@ -4,11 +4,11 @@
 use std::collections::HashMap;
 use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
-use std::path::Path;
 use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use netscope_common::{DIR_TX, FAMILY_V4, FlowKey, NetEvent, proto_name};
+use netscope_common::{proto_name, FlowKey, NetEvent, DIR_TX, FAMILY_V4};
 
 #[derive(Clone, Debug)]
 pub struct Flow {
@@ -201,8 +201,7 @@ impl Table {
     pub fn snapshot(&self) -> Snapshot {
         let mut flows: Vec<Flow> = self.flows.values().cloned().collect();
         flows.sort_by(|a, b| {
-            b.tx
-                .saturating_add(b.rx)
+            b.tx.saturating_add(b.rx)
                 .cmp(&a.tx.saturating_add(a.rx))
                 .then(a.key.lport.cmp(&b.key.lport))
         });
@@ -241,8 +240,16 @@ fn read_socket_table(net_root: &Path) -> HashMap<u64, FlowKey> {
     for (name, proto, family) in [
         ("tcp", netscope_common::PROTO_TCP, FAMILY_V4),
         ("udp", netscope_common::PROTO_UDP, FAMILY_V4),
-        ("tcp6", netscope_common::PROTO_TCP, netscope_common::FAMILY_V6),
-        ("udp6", netscope_common::PROTO_UDP, netscope_common::FAMILY_V6),
+        (
+            "tcp6",
+            netscope_common::PROTO_TCP,
+            netscope_common::FAMILY_V6,
+        ),
+        (
+            "udp6",
+            netscope_common::PROTO_UDP,
+            netscope_common::FAMILY_V6,
+        ),
     ] {
         let path = net_root.join(name);
         let Ok(text) = fs::read_to_string(&path) else {
@@ -447,7 +454,14 @@ mod tests {
     use netscope_common::{DIR_RX, DIR_TX, FAMILY_V4, PROTO_TCP};
     use std::time::Instant;
 
-    fn v4_event(dir: u8, sip: [u8; 4], sport: u16, dip: [u8; 4], dport: u16, bytes: u32) -> NetEvent {
+    fn v4_event(
+        dir: u8,
+        sip: [u8; 4],
+        sport: u16,
+        dip: [u8; 4],
+        dport: u16,
+        bytes: u32,
+    ) -> NetEvent {
         let mut ev = NetEvent::zero();
         ev.saddr[..4].copy_from_slice(&sip);
         ev.daddr[..4].copy_from_slice(&dip);
@@ -503,9 +517,18 @@ mod tests {
     #[test]
     fn idle_flows_expire_and_capacity_evicts_oldest() {
         let mut table = Table::with_limits(2, 10);
-        table.ingest(&v4_event(DIR_TX, [10, 0, 0, 1], 1001, [1, 1, 1, 1], 80, 10), 100);
-        table.ingest(&v4_event(DIR_TX, [10, 0, 0, 1], 1002, [1, 1, 1, 1], 80, 10), 101);
-        table.ingest(&v4_event(DIR_TX, [10, 0, 0, 1], 1003, [1, 1, 1, 1], 80, 10), 102);
+        table.ingest(
+            &v4_event(DIR_TX, [10, 0, 0, 1], 1001, [1, 1, 1, 1], 80, 10),
+            100,
+        );
+        table.ingest(
+            &v4_event(DIR_TX, [10, 0, 0, 1], 1002, [1, 1, 1, 1], 80, 10),
+            101,
+        );
+        table.ingest(
+            &v4_event(DIR_TX, [10, 0, 0, 1], 1003, [1, 1, 1, 1], 80, 10),
+            102,
+        );
         let snapshot = table.snapshot();
         assert_eq!(snapshot.flows.len(), 2);
         assert!(!snapshot.flows.iter().any(|flow| flow.key.lport == 1001));
@@ -744,7 +767,14 @@ mod tests {
                 64,
             );
             if i % 2 == 1 {
-                ev = v4_event(DIR_RX, [10, 1, 0, (i % 32) as u8], 80, [10, 0, 0, 1], 1000 + (i % 64) as u16, 64);
+                ev = v4_event(
+                    DIR_RX,
+                    [10, 1, 0, (i % 32) as u8],
+                    80,
+                    [10, 0, 0, 1],
+                    1000 + (i % 64) as u16,
+                    64,
+                );
             }
             table.ingest(&ev, i as u64);
         }
