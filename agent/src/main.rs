@@ -498,10 +498,7 @@ async fn serve_metrics(
                 }
                 // Never interpret a truncated header block as a complete
                 // request: an Authorization header may be beyond this cap.
-                if !buf[..used]
-                    .windows(4)
-                    .any(|window| window == b"\r\n\r\n")
-                {
+                if !buf[..used].windows(4).any(|window| window == b"\r\n\r\n") {
                     let _ = tokio::time::timeout(Duration::from_secs(2), async {
                         socket
                             .write_all(
