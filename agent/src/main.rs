@@ -742,9 +742,9 @@ mod metrics_http_tests {
         let wrong_method = request(addr, "POST /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(wrong_method.starts_with("HTTP/1.1 405 Method Not Allowed"));
 
-        let prefix = "GET /metrics HTTP/1.1\\r\\nX-Fill: ";
+        let prefix = "GET /metrics HTTP/1.1\r\nX-Fill: ";
         let oversized = format!(
-            "{prefix}{}\\r\\n",
+            "{prefix}{}\r\n",
             "x".repeat(1024 - prefix.len() - 2)
         );
         assert_eq!(oversized.len(), 1024);
