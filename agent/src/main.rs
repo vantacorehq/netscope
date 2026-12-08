@@ -496,6 +496,19 @@ async fn serve_metrics(
                 if used == 0 {
                     return;
                 }
+                // Never interpret a truncated header block as a complete
+                // request: an Authorization header may be beyond this cap.
+                if !buf[..used].windows(4).any(|window| window == b"\\r\\n\\r\\n") {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                        socket
+                            .write_all(
+                                b"HTTP/1.1 431 Request Header Fields Too Large\\r\\nContent-Type: text/plain; charset=utf-8\\r\\nContent-Length: 18\\r\\nConnection: close\\r\\n\\r\\nheaders too large\\n",
+                            )
+                            .await
+                    })
+                    .await;
+                    return;
+                }
 
                 let request_text = String::from_utf8_lossy(&buf[..used]);
                 let mut parts = request_text
@@ -728,6 +741,13 @@ mod metrics_http_tests {
 
         let wrong_method = request(addr, "POST /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
         assert!(wrong_method.starts_with("HTTP/1.1 405 Method Not Allowed"));
+
+        let oversized = format!(
+            "GET /metrics HTTP/1.1\\r\\nX-Fill: {}\\r\\n\\r\\n",
+            "x".repeat(1100)
+        );
+        let oversized_response = request(addr, &oversized).await;
+        assert!(oversized_response.starts_with("HTTP/1.1 431 Request Header Fields Too Large"));
 
         stop.store(true, Ordering::Relaxed);
     }
