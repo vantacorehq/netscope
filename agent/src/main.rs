@@ -500,12 +500,12 @@ async fn serve_metrics(
                 // request: an Authorization header may be beyond this cap.
                 if !buf[..used]
                     .windows(4)
-                    .any(|window| window == b"\\r\\n\\r\\n")
+                    .any(|window| window == b"\r\n\r\n")
                 {
                     let _ = tokio::time::timeout(Duration::from_secs(2), async {
                         socket
                             .write_all(
-                                b"HTTP/1.1 431 Request Header Fields Too Large\\r\\nContent-Type: text/plain; charset=utf-8\\r\\nContent-Length: 18\\r\\nConnection: close\\r\\n\\r\\nheaders too large\\n",
+                                b"HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 18\r\nConnection: close\r\n\r\nheaders too large\n",
                             )
                             .await
                     })
