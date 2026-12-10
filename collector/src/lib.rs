@@ -118,7 +118,9 @@ impl Table {
                 .map(|(key, flow)| (*key, flow.last_ms))
                 .collect();
             if remove_count < oldest.len() {
-                oldest.select_nth_unstable_by_key(remove_count - 1, |(key, last_ms)| (*last_ms, *key));
+                oldest.select_nth_unstable_by_key(remove_count - 1, |(key, last_ms)| {
+                    (*last_ms, *key)
+                });
             }
             for (key, _) in oldest.into_iter().take(remove_count) {
                 self.flows.remove(&key);
@@ -557,11 +559,7 @@ mod tests {
         }
 
         let snapshot = table.snapshot();
-        let ports: Vec<u16> = snapshot
-            .flows
-            .iter()
-            .map(|flow| flow.key.lport)
-            .collect();
+        let ports: Vec<u16> = snapshot.flows.iter().map(|flow| flow.key.lport).collect();
         assert_eq!(ports, vec![1002, 1003]);
     }
 
