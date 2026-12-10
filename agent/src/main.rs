@@ -136,7 +136,10 @@ fn run(opt: Opt) -> Result<(), Fail> {
         PerCpuArray::try_from(drops_map).map_err(|err| Fail::Bug(anyhow!("{err}")))?;
     let links = attach(&mut ebpf, &opt.cgroup)?;
 
-    let table = Arc::new(Mutex::new(Table::with_limits(opt.max_flows, opt.flow_ttl_ms)));
+    let table = Arc::new(Mutex::new(Table::with_limits(
+        opt.max_flows,
+        opt.flow_ttl_ms,
+    )));
     let stop = Arc::new(AtomicBool::new(false));
     let reader_table = Arc::clone(&table);
     let reader_stop = Arc::clone(&stop);
@@ -709,13 +712,22 @@ mod metrics_http_tests {
     #[test]
     fn flow_retention_configuration_is_rejected_when_zero() {
         let mut opt = Opt::parse_from(["netscope", "--max-flows", "0"]);
-        assert_eq!(validate_retention(&opt).unwrap_err(), "--max-flows must be greater than zero");
+        assert_eq!(
+            validate_retention(&opt).unwrap_err(),
+            "--max-flows must be greater than zero"
+        );
         opt.max_flows = 1;
         opt.flow_ttl_ms = 0;
-        assert_eq!(validate_retention(&opt).unwrap_err(), "--flow-ttl-ms must be greater than zero");
+        assert_eq!(
+            validate_retention(&opt).unwrap_err(),
+            "--flow-ttl-ms must be greater than zero"
+        );
         opt.flow_ttl_ms = 1;
         opt.enrich_interval_ms = 0;
-        assert_eq!(validate_retention(&opt).unwrap_err(), "--enrich-interval-ms must be greater than zero");
+        assert_eq!(
+            validate_retention(&opt).unwrap_err(),
+            "--enrich-interval-ms must be greater than zero"
+        );
     }
 
     #[test]
