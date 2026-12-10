@@ -118,7 +118,7 @@ impl Table {
                 .map(|(key, flow)| (*key, flow.last_ms))
                 .collect();
             if remove_count < oldest.len() {
-                oldest.select_nth_unstable_by_key(remove_count - 1, |(_, last_ms)| *last_ms);
+                oldest.select_nth_unstable_by_key(remove_count - 1, |(key, last_ms)| (*last_ms, *key));
             }
             for (key, _) in oldest.into_iter().take(remove_count) {
                 self.flows.remove(&key);
@@ -209,7 +209,7 @@ impl Table {
         flows.sort_by(|a, b| {
             b.tx.saturating_add(b.rx)
                 .cmp(&a.tx.saturating_add(a.rx))
-                .then(a.key.lport.cmp(&b.key.lport))
+                .then(a.key.cmp(&b.key))
         });
         let bytes = flows.iter().fold(0u64, |acc, flow| {
             acc.saturating_add(flow.tx).saturating_add(flow.rx)
