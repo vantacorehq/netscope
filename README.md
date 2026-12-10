@@ -2,7 +2,7 @@
 
 Linux network observability based on cgroup/skb eBPF events.
 
-NetScope parses TCP and UDP packets in the kernel, sends bounded event records through a ring buffer, correlates flows with process metadata from `/proc`, and exposes a terminal interface and Prometheus metrics. It observes traffic; it does not generate packets or fabricate flows.
+NetScope parses TCP and UDP packets in the kernel, sends bounded event records through a ring buffer, correlates flows with process metadata from `/proc`, and exposes a terminal interface and Prometheus metrics. The userspace reader validates records and drains at most 256 events per batch, taking the flow-table mutex once per batch rather than once per event. It observes traffic; it does not generate packets or fabricate flows.
 
 ## Architecture
 
