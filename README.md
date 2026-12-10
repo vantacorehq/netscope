@@ -20,7 +20,7 @@ bounded IPv4 / IPv6 parser
   /proc socket and process correlation
 ```
 
-The eBPF event contains addresses, ports, protocol, direction, and IP length. Process metadata is enriched from `/proc`; it is not read directly from `bpf_get_current_pid_tgid` in the cgroup/skb program. Short-lived sockets can disappear before the 500 ms scan and remain attributed to pid 0.
+The eBPF event contains addresses, ports, protocol, direction, and IP length. Process metadata is enriched from `/proc`; it is not read directly from `bpf_get_current_pid_tgid` in the cgroup/skb program. Short-lived sockets can disappear before the attribution scan and remain attributed to pid 0. The scan interval is configurable.
 
 ## Workspace
 
@@ -54,6 +54,7 @@ A plain `cargo test --workspace` attempts to compile the eBPF crate for the host
 sudo ./target/release/netscope
 sudo ./target/release/netscope --headless --metrics 127.0.0.1:9108
 sudo ./target/release/netscope --cgroup /sys/fs/cgroup --duration-ms 10000 --headless
+sudo ./target/release/netscope --max-flows 250000 --flow-ttl-ms 120000 --enrich-interval-ms 250
 ```
 
 The TUI exits on `q` or Esc. Headless mode serves metrics until Ctrl-C or the configured duration.
@@ -77,7 +78,7 @@ Exported counters include `netscope_events_total`, `netscope_ringbuf_drops_total
 - IPv6 parsing follows at most six common extension headers. Non-initial fragments, ESP, jumbograms, unknown extension protocols, and longer chains are ignored.
 - eBPF programs return 1 on every path, including parse misses, so the observer does not drop packets.
 - The ring buffer is 1 MiB. Per-CPU drop counters are summed for the exported metric.
-- Flow state expires after five minutes idle and is capped at 100,000 entries.
+- Flow state expires after five minutes idle and is capped at 100,000 entries by default. `--max-flows`, `--flow-ttl-ms`, and `--enrich-interval-ms` tune memory retention and process/container attribution cadence. All three values must be positive.
 - Attaching to the root cgroup observes every process in that cgroup, including the agent.
 
 ## Validation notes
