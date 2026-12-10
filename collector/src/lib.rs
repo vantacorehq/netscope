@@ -128,7 +128,13 @@ impl Table {
     }
 
     pub fn record_invalid_event(&mut self) {
-        self.invalid_events = self.invalid_events.saturating_add(1);
+        self.record_invalid_events(1);
+    }
+
+    /// Account for a batch of malformed ring-buffer records without repeated
+    /// table-lock acquisitions. The counter is monotonic and saturating.
+    pub fn record_invalid_events(&mut self, count: u64) {
+        self.invalid_events = self.invalid_events.saturating_add(count);
     }
 
     pub fn set_drops(&mut self, drops: u64) {
