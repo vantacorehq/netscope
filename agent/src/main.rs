@@ -174,10 +174,11 @@ fn run(opt: Opt) -> Result<(), Fail> {
                 batch.push(event);
             }
 
+            let batch_now = now_ms();
             let mut table = reader_table.lock().expect("table");
             table.record_invalid_events(invalid);
             for event in &batch {
-                table.ingest(event, now_ms());
+                table.ingest(event, batch_now);
             }
             if let Ok(values) = drops.get(&0, 0) {
                 let total = values.iter().copied().fold(0u64, u64::saturating_add);
