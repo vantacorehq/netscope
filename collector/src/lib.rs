@@ -491,12 +491,13 @@ mod tests {
     }
 
     #[test]
-    fn malformed_event_counter_saturates() {
+    fn malformed_event_counter_saturates_for_single_and_batched_updates() {
         let mut table = Table::default();
         table.record_invalid_event();
-        assert_eq!(table.snapshot().invalid_events, 1);
-        table.invalid_events = u64::MAX;
-        table.record_invalid_event();
+        table.record_invalid_events(7);
+        assert_eq!(table.snapshot().invalid_events, 8);
+        table.invalid_events = u64::MAX - 2;
+        table.record_invalid_events(9);
         assert_eq!(table.snapshot().invalid_events, u64::MAX);
     }
 
