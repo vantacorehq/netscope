@@ -495,14 +495,7 @@ mod tests {
     #[test]
     fn flow_counters_and_snapshot_byte_totals_saturate_without_wrapping() {
         let mut table = Table::default();
-        let event = v4_event(
-            DIR_TX,
-            [10, 0, 0, 1],
-            12_345,
-            [1, 1, 1, 1],
-            443,
-            u32::MAX,
-        );
+        let event = v4_event(DIR_TX, [10, 0, 0, 1], 12_345, [1, 1, 1, 1], 443, u32::MAX);
         table.ingest(&event, 1);
         let flow = table.flows.values_mut().next().unwrap();
         flow.tx = u64::MAX - 1;
