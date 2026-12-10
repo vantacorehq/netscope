@@ -60,6 +60,15 @@ struct Opt {
     /// Exit after this many milliseconds.
     #[arg(long)]
     duration_ms: Option<u64>,
+    /// Maximum number of distinct network flows retained in memory.
+    #[arg(long, default_value_t = 100_000)]
+    max_flows: usize,
+    /// Expire flows after this many milliseconds without packets.
+    #[arg(long, default_value_t = 300_000)]
+    flow_ttl_ms: u64,
+    /// Refresh process and container attribution at this interval.
+    #[arg(long, default_value_t = 500)]
+    enrich_interval_ms: u64,
 }
 
 #[derive(Debug)]
@@ -92,6 +101,7 @@ fn run(opt: Opt) -> Result<(), Fail> {
             "NETSCOPE_METRICS_TOKEN must contain at least 32 bytes".into(),
         ));
     }
+    validate_retention(&opt).map_err(Fail::Env)?;
     probe(&opt)?;
 
     // Validate all fallible runtime configuration before attaching programs.
@@ -126,7 +136,7 @@ fn run(opt: Opt) -> Result<(), Fail> {
         PerCpuArray::try_from(drops_map).map_err(|err| Fail::Bug(anyhow!("{err}")))?;
     let links = attach(&mut ebpf, &opt.cgroup)?;
 
-    let table = Arc::new(Mutex::new(Table::default()));
+    let table = Arc::new(Mutex::new(Table::with_limits(opt.max_flows, opt.flow_ttl_ms)));
     let stop = Arc::new(AtomicBool::new(false));
     let reader_table = Arc::clone(&table);
     let reader_stop = Arc::clone(&stop);
@@ -189,7 +199,7 @@ fn run(opt: Opt) -> Result<(), Fail> {
     let enrich_table = Arc::clone(&table);
     let enrich_stop = Arc::clone(&stop);
     rt.spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_millis(500));
+        let mut tick = tokio::time::interval(Duration::from_millis(opt.enrich_interval_ms));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tick.tick().await;
@@ -251,6 +261,19 @@ fn probe(opt: &Opt) -> Result<(), Fail> {
         opt.cgroup.display()
     );
     validate_cgroup_v2(&opt.cgroup).map_err(Fail::Env)?;
+    Ok(())
+}
+
+fn validate_retention(opt: &Opt) -> Result<(), String> {
+    if opt.max_flows == 0 {
+        return Err("--max-flows must be greater than zero".into());
+    }
+    if opt.flow_ttl_ms == 0 {
+        return Err("--flow-ttl-ms must be greater than zero".into());
+    }
+    if opt.enrich_interval_ms == 0 {
+        return Err("--enrich-interval-ms must be greater than zero".into());
+    }
     Ok(())
 }
 
@@ -681,6 +704,18 @@ mod metrics_http_tests {
         assert!(validate_metrics_bind(public, false, false).is_err());
         assert!(validate_metrics_bind(public, true, false).is_err());
         assert!(validate_metrics_bind(public, true, true).is_ok());
+    }
+
+    #[test]
+    fn flow_retention_configuration_is_rejected_when_zero() {
+        let mut opt = Opt::parse_from(["netscope", "--max-flows", "0"]);
+        assert_eq!(validate_retention(&opt).unwrap_err(), "--max-flows must be greater than zero");
+        opt.max_flows = 1;
+        opt.flow_ttl_ms = 0;
+        assert_eq!(validate_retention(&opt).unwrap_err(), "--flow-ttl-ms must be greater than zero");
+        opt.flow_ttl_ms = 1;
+        opt.enrich_interval_ms = 0;
+        assert_eq!(validate_retention(&opt).unwrap_err(), "--enrich-interval-ms must be greater than zero");
     }
 
     #[test]
