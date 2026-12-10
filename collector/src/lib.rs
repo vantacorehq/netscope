@@ -547,6 +547,25 @@ mod tests {
     }
 
     #[test]
+    fn equal_age_eviction_and_snapshot_order_are_deterministic() {
+        let mut table = Table::with_limits(2, u64::MAX);
+        for port in [1003, 1001, 1002] {
+            table.ingest(
+                &v4_event(DIR_TX, [10, 0, 0, 1], port, [1, 1, 1, 1], 80, 1),
+                10,
+            );
+        }
+
+        let snapshot = table.snapshot();
+        let ports: Vec<u16> = snapshot
+            .flows
+            .iter()
+            .map(|flow| flow.key.lport)
+            .collect();
+        assert_eq!(ports, vec![1002, 1003]);
+    }
+
+    #[test]
     fn large_flow_table_evicts_old_entries_in_batches_under_churn() {
         let mut table = Table::with_limits(1_024, u64::MAX);
         for i in 0..1_100u32 {
