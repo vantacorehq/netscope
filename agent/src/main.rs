@@ -144,12 +144,19 @@ fn run(opt: Opt) -> Result<(), Fail> {
     let reader_table = Arc::clone(&table);
     let reader_stop = Arc::clone(&stop);
     let reader = thread::spawn(move || {
+        const MAX_BATCH: usize = 256;
+        let mut batch = Vec::with_capacity(MAX_BATCH);
         while !reader_stop.load(Ordering::Relaxed) {
-            let mut saw = false;
-            while let Some(item) = ring.next() {
-                saw = true;
+            batch.clear();
+            let mut invalid = 0u64;
+            let mut processed = 0usize;
+            while processed < MAX_BATCH {
+                let Some(item) = ring.next() else {
+                    break;
+                };
+                processed += 1;
                 if item.len() != std::mem::size_of::<NetEvent>() {
-                    reader_table.lock().expect("table").record_invalid_event();
+                    invalid = invalid.saturating_add(1);
                     continue;
                 }
                 let mut event = NetEvent::zero();
@@ -161,19 +168,25 @@ fn run(opt: Opt) -> Result<(), Fail> {
                     );
                 }
                 if !event.is_valid() {
-                    reader_table.lock().expect("table").record_invalid_event();
+                    invalid = invalid.saturating_add(1);
                     continue;
                 }
-                reader_table.lock().expect("table").ingest(&event, now_ms());
+                batch.push(event);
             }
+
             let mut table = reader_table.lock().expect("table");
+            table.record_invalid_events(invalid);
+            for event in &batch {
+                table.ingest(event, now_ms());
+            }
             if let Ok(values) = drops.get(&0, 0) {
                 let total = values.iter().copied().fold(0u64, u64::saturating_add);
                 table.set_drops(total);
             }
             table.prune(now_ms());
             drop(table);
-            if !saw {
+
+            if processed == 0 {
                 thread::sleep(Duration::from_millis(20));
             }
         }
