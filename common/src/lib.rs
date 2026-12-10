@@ -1,4 +1,9 @@
-//! Packet event shared by the eBPF program and the userspace collector.
+/
+
+// This is the shared eBPF/userspace wire ABI. Keep the size explicit so an
+// accidental field or padding change fails at compile time in both targets.
+const _: [(); 44] = [(); core::mem::size_of::<NetEvent>()];
+/! Packet event shared by the eBPF program and the userspace collector.
 //!
 //! This crate does not talk to the kernel. Address formatting lives in the
 //! collector, where `std` is available.
