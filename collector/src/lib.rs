@@ -493,6 +493,31 @@ mod tests {
     }
 
     #[test]
+    fn flow_counters_and_snapshot_byte_totals_saturate_without_wrapping() {
+        let mut table = Table::default();
+        let event = v4_event(
+            DIR_TX,
+            [10, 0, 0, 1],
+            12_345,
+            [1, 1, 1, 1],
+            443,
+            u32::MAX,
+        );
+        table.ingest(&event, 1);
+        let flow = table.flows.values_mut().next().unwrap();
+        flow.tx = u64::MAX - 1;
+        flow.rx = u64::MAX;
+        table.events = u64::MAX;
+        table.ingest(&event, 2);
+
+        let snapshot = table.snapshot();
+        assert_eq!(snapshot.events, u64::MAX);
+        assert_eq!(snapshot.flows[0].tx, u64::MAX);
+        assert_eq!(snapshot.flows[0].rx, u64::MAX);
+        assert_eq!(snapshot.bytes, u64::MAX);
+    }
+
+    #[test]
     fn malformed_event_counter_saturates_for_single_and_batched_updates() {
         let mut table = Table::default();
         table.record_invalid_event();
