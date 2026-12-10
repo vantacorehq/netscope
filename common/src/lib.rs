@@ -86,7 +86,7 @@ impl NetEvent {
 unsafe impl aya::Pod for NetEvent {}
 
 /// Flow identity with the local socket on the left.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct FlowKey {
     pub local: [u8; 16],
     pub remote: [u8; 16],
