@@ -252,7 +252,11 @@ fn insert_preferred<'a, K: Eq + Hash>(
                 candidate.comm.as_str(),
                 candidate.container.as_str(),
             );
-            let current_key = (current.pid, current.comm.as_str(), current.container.as_str());
+            let current_key = (
+                current.pid,
+                current.comm.as_str(),
+                current.container.as_str(),
+            );
             if candidate_key < current_key {
                 entry.insert(candidate);
             }
