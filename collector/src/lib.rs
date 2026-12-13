@@ -17,6 +17,10 @@ pub struct Flow {
     pub tx: u64,
     pub rx: u64,
     pub last_ms: u64,
+    /// Port used to group this flow under its server-side service.
+    /// Defaults to the remote endpoint and switches to the local port when
+    /// a matching local listening socket is observed.
+    pub service_port: u16,
     pub pid: u32,
     pub comm: String,
     pub container: String,
@@ -76,6 +80,7 @@ impl Table {
             tx: 0,
             rx: 0,
             last_ms: now_ms,
+            service_port: key.rport,
             pid: 0,
             comm: String::new(),
             container: String::new(),
@@ -178,24 +183,23 @@ impl Table {
         }
 
         for flow in self.flows.values_mut() {
-            let owner = exact
-                .get(&flow.key)
+            let local_listener = local_listeners
+                .get(&(
+                    flow.key.proto,
+                    flow.key.family,
+                    flow.key.lport,
+                    flow.key.local,
+                ))
                 .copied()
-                .or_else(|| {
-                    local_listeners
-                        .get(&(
-                            flow.key.proto,
-                            flow.key.family,
-                            flow.key.lport,
-                            flow.key.local,
-                        ))
-                        .copied()
-                })
                 .or_else(|| {
                     wildcard_listeners
                         .get(&(flow.key.proto, flow.key.family, flow.key.lport))
                         .copied()
                 });
+            let owner = exact
+                .get(&flow.key)
+                .copied()
+                .or(local_listener);
             if let Some(owner) = owner {
                 flow.pid = owner.pid;
                 flow.comm.clone_from(&owner.comm);
@@ -207,6 +211,13 @@ impl Table {
                 flow.pid = 0;
                 flow.comm.clear();
                 flow.container.clear();
+            }
+            // Remember the local service endpoint once a listener is seen.
+            // Keep that classification if the listener closes before the
+            // flow's normal expiry; otherwise inbound services appear under
+            // the client's ephemeral source port.
+            if local_listener.is_some() {
+                flow.service_port = flow.key.lport;
             }
         }
     }
@@ -490,7 +501,7 @@ pub fn service_label(flow: &Flow) -> String {
     format!(
         "{}/{}",
         proto_name(flow.key.proto).to_ascii_uppercase(),
-        flow.key.rport
+        flow.service_port
     )
 }
 
@@ -862,6 +873,45 @@ mod tests {
         assert_eq!(snap.flows[0].pid, 42);
         assert_eq!(snap.flows[0].comm, "wildcard-server");
         assert_eq!(snap.flows[0].container, "container");
+    }
+
+    #[test]
+    fn service_label_uses_local_port_for_inbound_listener_flows() {
+        let mut table = Table::default();
+        table.ingest(
+            &v4_event(DIR_RX, [198, 51, 100, 9], 50000, [127, 0, 0, 1], 8080, 20),
+            1,
+        );
+        let key = table.snapshot().flows[0].key;
+        let mut local = [0u8; 16];
+        local[..4].copy_from_slice(&[127, 0, 0, 1]);
+        table.enrich(&[SocketOwner {
+            key: FlowKey {
+                local,
+                remote: [0; 16],
+                lport: 8080,
+                rport: 0,
+                proto: key.proto,
+                family: key.family,
+            },
+            pid: 7,
+            comm: "server".into(),
+            container: String::new(),
+        }]);
+
+        let snapshot = table.snapshot();
+        assert_eq!(service_label(&snapshot.flows[0]), "TCP/8080");
+    }
+
+    #[test]
+    fn service_label_uses_remote_port_for_outbound_flows() {
+        let mut table = Table::default();
+        table.ingest(
+            &v4_event(DIR_TX, [10, 0, 0, 2], 40000, [1, 2, 3, 4], 443, 20),
+            1,
+        );
+        let snapshot = table.snapshot();
+        assert_eq!(service_label(&snapshot.flows[0]), "TCP/443");
     }
 
     #[test]
