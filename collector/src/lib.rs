@@ -196,10 +196,7 @@ impl Table {
                         .get(&(flow.key.proto, flow.key.family, flow.key.lport))
                         .copied()
                 });
-            let owner = exact
-                .get(&flow.key)
-                .copied()
-                .or(local_listener);
+            let owner = exact.get(&flow.key).copied().or(local_listener);
             if let Some(owner) = owner {
                 flow.pid = owner.pid;
                 flow.comm.clone_from(&owner.comm);
