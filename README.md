@@ -33,7 +33,7 @@ The eBPF event contains addresses, ports, protocol, direction, and IP length. Pr
 | `tui` | Terminal rendering |
 | `agent` | Program loading, event collection, metrics server, and TUI |
 
-The collector indexes socket tuples and listener fallbacks by protocol, address family, and local port. Socket tables are read once per distinct process network namespace and cached by namespace inode. Inaccessible process or namespace metadata remains unattributed rather than being guessed.
+The collector indexes socket tuples and listener fallbacks by protocol, address family, and local port. Socket tables are read once per distinct process network namespace and cached by namespace inode. Inaccessible process or namespace metadata remains unattributed rather than being guessed. Shared sockets use a deterministic representative process (lowest PID, then command and container ID), so attribution does not depend on /proc enumeration order. The TUI groups outbound flows by remote service port and switches inbound flows to the local listening port when a matching listener is observed.
 
 ## Build
 
