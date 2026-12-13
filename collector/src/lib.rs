@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::hash::Hash;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -153,21 +154,25 @@ impl Table {
         let mut wildcard_listeners =
             HashMap::<(u8, u8, u16), &SocketOwner>::with_capacity(owners.len());
         for owner in owners {
-            exact.entry(owner.key).or_insert(owner);
+            insert_preferred(&mut exact, owner.key, owner);
             if owner.key.remote == [0; 16] && owner.key.rport == 0 {
                 if owner.key.local == [0; 16] {
-                    wildcard_listeners
-                        .entry((owner.key.proto, owner.key.family, owner.key.lport))
-                        .or_insert(owner);
+                    insert_preferred(
+                        &mut wildcard_listeners,
+                        (owner.key.proto, owner.key.family, owner.key.lport),
+                        owner,
+                    );
                 } else {
-                    local_listeners
-                        .entry((
+                    insert_preferred(
+                        &mut local_listeners,
+                        (
                             owner.key.proto,
                             owner.key.family,
                             owner.key.lport,
                             owner.key.local,
-                        ))
-                        .or_insert(owner);
+                        ),
+                        owner,
+                    );
                 }
             }
         }
@@ -222,6 +227,35 @@ impl Table {
             invalid_events: self.invalid_events,
             drops: self.drops,
             bytes,
+        }
+    }
+}
+
+/// Choose a stable representative when a socket is shared by multiple
+/// processes (for example after fork or descriptor passing). Process-directory
+/// iteration order is not stable, so first-seen attribution could fluctuate.
+fn insert_preferred<'a, K: Eq + Hash>(
+    index: &mut HashMap<K, &'a SocketOwner>,
+    key: K,
+    candidate: &'a SocketOwner,
+) {
+    use std::collections::hash_map::Entry;
+
+    match index.entry(key) {
+        Entry::Vacant(entry) => {
+            entry.insert(candidate);
+        }
+        Entry::Occupied(mut entry) => {
+            let current = *entry.get();
+            let candidate_key = (
+                candidate.pid,
+                candidate.comm.as_str(),
+                candidate.container.as_str(),
+            );
+            let current_key = (current.pid, current.comm.as_str(), current.container.as_str());
+            if candidate_key < current_key {
+                entry.insert(candidate);
+            }
         }
     }
 }
@@ -674,6 +708,42 @@ mod tests {
         assert_eq!(flow.pid, 0);
         assert!(flow.comm.is_empty());
         assert!(flow.container.is_empty());
+    }
+
+    #[test]
+    fn shared_socket_attribution_is_independent_of_proc_enumeration_order() {
+        let mut table = Table::default();
+        table.ingest(
+            &v4_event(DIR_TX, [10, 0, 0, 2], 40000, [1, 2, 3, 4], 443, 100),
+            1,
+        );
+        let key = table.snapshot().flows[0].key;
+        let owners = [
+            SocketOwner {
+                key,
+                pid: 900,
+                comm: "worker-z".into(),
+                container: "container-z".into(),
+            },
+            SocketOwner {
+                key,
+                pid: 120,
+                comm: "worker-a".into(),
+                container: "container-a".into(),
+            },
+        ];
+
+        let mut forward = table.clone();
+        forward.enrich(&owners);
+        let mut reverse = table;
+        reverse.enrich(&[owners[1].clone(), owners[0].clone()]);
+
+        let forward = &forward.snapshot().flows[0];
+        let reverse = &reverse.snapshot().flows[0];
+        assert_eq!(forward.pid, 120);
+        assert_eq!(forward.pid, reverse.pid);
+        assert_eq!(forward.comm, reverse.comm);
+        assert_eq!(forward.container, reverse.container);
     }
 
     #[test]
