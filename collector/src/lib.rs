@@ -733,13 +733,24 @@ mod tests {
             },
         ];
 
-        let mut forward = table.clone();
+        let mut forward = Table::default();
+        forward.ingest(
+            &v4_event(DIR_TX, [10, 0, 0, 2], 40000, [1, 2, 3, 4], 443, 100),
+            1,
+        );
         forward.enrich(&owners);
-        let mut reverse = table;
+
+        let mut reverse = Table::default();
+        reverse.ingest(
+            &v4_event(DIR_TX, [10, 0, 0, 2], 40000, [1, 2, 3, 4], 443, 100),
+            1,
+        );
         reverse.enrich(&[owners[1].clone(), owners[0].clone()]);
 
-        let forward = &forward.snapshot().flows[0];
-        let reverse = &reverse.snapshot().flows[0];
+        let forward_snapshot = forward.snapshot();
+        let reverse_snapshot = reverse.snapshot();
+        let forward = &forward_snapshot.flows[0];
+        let reverse = &reverse_snapshot.flows[0];
         assert_eq!(forward.pid, 120);
         assert_eq!(forward.pid, reverse.pid);
         assert_eq!(forward.comm, reverse.comm);
