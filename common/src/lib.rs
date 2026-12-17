@@ -144,7 +144,10 @@ mod tests {
 
         assert!(transmit.is_valid());
         assert!(receive.is_valid());
-        assert_eq!(FlowKey::from_event(&transmit), FlowKey::from_event(&receive));
+        assert_eq!(
+            FlowKey::from_event(&transmit),
+            FlowKey::from_event(&receive)
+        );
         let key = FlowKey::from_event(&receive);
         assert_eq!(key.local, transmit.saddr);
         assert_eq!(key.remote, transmit.daddr);
