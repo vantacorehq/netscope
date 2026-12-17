@@ -124,6 +124,56 @@ impl FlowKey {
 mod tests {
     use super::*;
     #[test]
+    fn transmit_and_receive_events_normalize_to_the_same_local_flow() {
+        let mut transmit = NetEvent::zero();
+        transmit.saddr = [10, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        transmit.daddr = [10, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        transmit.sport = 41_000;
+        transmit.dport = 443;
+        transmit.proto = PROTO_TCP;
+        transmit.dir = DIR_TX;
+        transmit.family = FAMILY_V4;
+        transmit.bytes = 128;
+
+        let mut receive = transmit;
+        receive.saddr = transmit.daddr;
+        receive.daddr = transmit.saddr;
+        receive.sport = transmit.dport;
+        receive.dport = transmit.sport;
+        receive.dir = DIR_RX;
+
+        assert!(transmit.is_valid());
+        assert!(receive.is_valid());
+        assert_eq!(FlowKey::from_event(&transmit), FlowKey::from_event(&receive));
+        let key = FlowKey::from_event(&receive);
+        assert_eq!(key.local, transmit.saddr);
+        assert_eq!(key.remote, transmit.daddr);
+        assert_eq!(key.lport, 41_000);
+        assert_eq!(key.rport, 443);
+        assert_eq!(key.proto, PROTO_TCP);
+    }
+
+    #[test]
+    fn ipv6_flow_identity_preserves_all_address_bytes() {
+        let mut event = NetEvent::zero();
+        event.saddr = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+        event.daddr = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
+        event.sport = 52_000;
+        event.dport = 53;
+        event.proto = PROTO_UDP;
+        event.dir = DIR_TX;
+        event.family = FAMILY_V6;
+        event.bytes = 96;
+
+        assert!(event.is_valid());
+        let key = FlowKey::from_event(&event);
+        assert_eq!(key.local, event.saddr);
+        assert_eq!(key.remote, event.daddr);
+        assert_eq!(key.family, FAMILY_V6);
+        assert_eq!(key.proto, PROTO_UDP);
+    }
+
+    #[test]
     fn validates_packet_event_abi_fields() {
         let mut event = NetEvent::zero();
         assert!(!event.is_valid());
