@@ -1017,6 +1017,31 @@ mod tests {
     }
 
     #[test]
+    fn out_of_order_events_cannot_extend_flow_lifetime() {
+        let mut table = Table::with_limits(8, 10);
+        let event = v4_event(
+            DIR_TX,
+            [10, 0, 0, 1],
+            40_000,
+            [1, 1, 1, 1],
+            443,
+            64,
+        );
+
+        table.ingest(&event, 100);
+        table.ingest(&event, 95);
+        let snapshot = table.snapshot();
+        assert_eq!(snapshot.flows.len(), 1);
+        assert_eq!(snapshot.flows[0].last_ms, 100);
+
+        // TTL is inclusive: age == TTL remains, age > TTL expires.
+        table.prune(110);
+        assert_eq!(table.snapshot().flows.len(), 1);
+        table.prune(111);
+        assert!(table.snapshot().flows.is_empty());
+    }
+
+    #[test]
     fn live_proc_net_parses() {
         let map = parse_proc_net(
             &fs::read_to_string("/proc/net/tcp").unwrap(),
