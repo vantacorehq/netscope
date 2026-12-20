@@ -1019,14 +1019,7 @@ mod tests {
     #[test]
     fn out_of_order_events_cannot_extend_flow_lifetime() {
         let mut table = Table::with_limits(8, 10);
-        let event = v4_event(
-            DIR_TX,
-            [10, 0, 0, 1],
-            40_000,
-            [1, 1, 1, 1],
-            443,
-            64,
-        );
+        let event = v4_event(DIR_TX, [10, 0, 0, 1], 40_000, [1, 1, 1, 1], 443, 64);
 
         table.ingest(&event, 100);
         table.ingest(&event, 95);
