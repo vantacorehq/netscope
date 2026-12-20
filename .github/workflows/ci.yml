@@ -49,3 +49,5 @@ jobs:
         run: cargo build --release -p netscope
       - name: Test agent HTTP routes without requiring BPF attach privileges
         run: cargo test --release -p netscope --bin netscope
+      - name: Run live eBPF integration test when runner capabilities permit
+        run: cargo test --release -p netscope --test live -- --nocapture
