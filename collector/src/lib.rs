@@ -1027,9 +1027,13 @@ mod tests {
         assert_eq!(snapshot.flows.len(), 1);
         assert_eq!(snapshot.flows[0].last_ms, 100);
 
+        // Force the maintenance interval open so this test exercises the
+        // TTL boundary itself rather than the periodic-prune scheduler.
         // TTL is inclusive: age == TTL remains, age > TTL expires.
+        table.last_prune_ms = 100;
         table.prune(110);
         assert_eq!(table.snapshot().flows.len(), 1);
+        table.last_prune_ms = 101;
         table.prune(111);
         assert!(table.snapshot().flows.is_empty());
     }
