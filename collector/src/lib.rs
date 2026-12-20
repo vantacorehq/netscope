@@ -1021,20 +1021,20 @@ mod tests {
         let mut table = Table::with_limits(8, 10);
         let event = v4_event(DIR_TX, [10, 0, 0, 1], 40_000, [1, 1, 1, 1], 443, 64);
 
-        table.ingest(&event, 100);
-        table.ingest(&event, 95);
+        table.ingest(&event, 5_000);
+        table.ingest(&event, 4_995);
         let snapshot = table.snapshot();
         assert_eq!(snapshot.flows.len(), 1);
-        assert_eq!(snapshot.flows[0].last_ms, 100);
+        assert_eq!(snapshot.flows[0].last_ms, 5_000);
 
-        // Force the maintenance interval open so this test exercises the
-        // TTL boundary itself rather than the periodic-prune scheduler.
+        // The first prune is due at the normal five-second maintenance
+        // boundary. Reset that scheduler marker before the second prune so
+        // the assertions isolate TTL semantics rather than scheduler timing.
         // TTL is inclusive: age == TTL remains, age > TTL expires.
-        table.last_prune_ms = 100;
-        table.prune(110);
+        table.prune(5_010);
         assert_eq!(table.snapshot().flows.len(), 1);
-        table.last_prune_ms = 101;
-        table.prune(111);
+        table.last_prune_ms = 0;
+        table.prune(5_011);
         assert!(table.snapshot().flows.is_empty());
     }
 
