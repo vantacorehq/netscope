@@ -85,6 +85,10 @@ Exported counters include `netscope_events_total`, `netscope_ringbuf_drops_total
 - Flow state expires after five minutes idle and is capped at 100,000 entries by default. `--max-flows`, `--flow-ttl-ms`, and `--enrich-interval-ms` tune memory retention and process/container attribution cadence. All three values must be positive.
 - Attaching to the root cgroup observes every process in that cgroup, including the agent.
 
+## Collector benchmark
+
+The userspace CI runs `cargo bench -p netscope-collector --bench flow_table` and archives the output. It measures 100,000 deterministic in-memory packet events across 20,000 distinct flows and separately measures snapshot construction, reporting p50/p99 latency and p50 throughput over 31 rounds. The fixture does not attach eBPF programs, generate network traffic, or measure kernel-hook throughput.
+
 ## Validation notes
 
 The recorded test environment built the eBPF object and loaded ingress and egress programs, but cgroup link attachment failed with `EPERM`; no live packets were counted there. Userspace tests passed, including collector ingest of 200,000 events. The recorded 1,749,434 events/s is a userspace HashMap-ingest measurement, not kernel-hook throughput.
