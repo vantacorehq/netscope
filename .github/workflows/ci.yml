@@ -28,6 +28,14 @@ jobs:
         run: cargo test -p netscope-common -p netscope-collector -p netscope-tui -p netscope-exporter
       - name: Test optimized userspace crates
         run: cargo test --release -p netscope-common -p netscope-collector -p netscope-tui -p netscope-exporter
+      - name: Run flow aggregation throughput and latency benchmark
+        run: cargo bench -p netscope-collector --bench flow_table | tee netscope-collector-benchmark.txt
+      - name: Upload collector benchmark measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: netscope-collector-benchmarks
+          path: netscope-collector-benchmark.txt
+          retention-days: 30
   ebpf:
     runs-on: ubuntu-latest
     timeout-minutes: 25
