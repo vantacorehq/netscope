@@ -98,4 +98,4 @@ CI tests supported userspace crates on stable Rust and builds the eBPF object in
 
 ## License
 
-Userspace Rust sources are MIT. The eBPF object declares GPL compatibility for the kernel helpers it uses.
+The project is licensed under AGPL-3.0-only. The eBPF component uses GPL-compatible licensing for kernel helper compatibility. See [LICENSE](LICENSE). Commercial licensing is available under a separate signed agreement; see [COMMERCIAL.md](COMMERCIAL.md).
