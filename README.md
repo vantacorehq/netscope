@@ -1,6 +1,6 @@
 # NetScope
 
-[![CI](https://github.com/vantacorehq/netscope/actions/workflows/ci.yml/badge.svg)](https://github.com/vantacorehq/netscope/actions/workflows/ci.yml) ![Rust / eBPF](https://img.shields.io/badge/Rust-eBPF-DEA584?logo=rust&logoColor=white) ![License: MIT](https://img.shields.io/badge/License-MIT-8A7BDA)
+[![CI](https://github.com/vantacorehq/netscope/actions/workflows/ci.yml/badge.svg)](https://github.com/vantacorehq/netscope/actions/workflows/ci.yml) ![Rust / eBPF](https://img.shields.io/badge/Rust-eBPF-DEA584?logo=rust&logoColor=white) ![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue)
 
 <p align="center">
   <img src="docs/architecture.svg" alt="Network observability pipeline" width="100%">
