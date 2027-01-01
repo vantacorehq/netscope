@@ -1,0 +1,63 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Linux x86_64 / userspace + eBPF
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+      - uses: Swatinem/rust-cache@v2
+      - name: Install bpf-linker 0.13.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o /tmp/bpf-linker.tar.zst https://github.com/aya-rs/bpf-linker/releases/download/v0.13.0/bpf-linker-x86_64-unknown-linux-musl.tar.zst
+          tar -C "$HOME/.local/bin" --zstd -xf /tmp/bpf-linker.tar.zst
+          chmod +x "$HOME/.local/bin/bpf-linker"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build and test supported Linux target
+        run: |
+          cargo fmt --all -- --check
+          cargo test -p netscope-common -p netscope-collector -p netscope-tui -p netscope-exporter
+          cargo build --release -p netscope
+      - name: Package executable and SHA256
+        run: |
+          mkdir -p package/bin
+          install -m 0755 target/release/netscope package/bin/
+          python3 - <<'PY'
+          import hashlib, pathlib, zipfile
+          root = pathlib.Path("package")
+          archive = pathlib.Path("netscope-linux-x86_64.zip")
+          with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(root.rglob("*")):
+                  if p.is_file(): z.write(p, p.relative_to(root))
+          archive.with_suffix(".zip.sha256").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netscope-linux-x86_64
+          path: netscope-linux-x86_64.zip*
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release-assets/*
