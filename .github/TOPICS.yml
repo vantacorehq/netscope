@@ -1,0 +1,7 @@
+# Mirror these values into the GitHub repository Topics setting.
+topics:
+  - ebpf
+  - linux
+  - network-observability
+  - prometheus
+  - rust
